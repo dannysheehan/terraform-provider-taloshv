@@ -1,0 +1,26 @@
+version: 2
+project_name: terraform-provider-taloshv
+dist: dist/packages
+
+# Packaging only. GitHub signs and publishes in a separate job.
+release:
+  disable: true
+snapshot:
+  version_template: "{{ .Env.RELEASE_VERSION }}"
+builds:
+  - binary: "{{ .ProjectName }}_v{{ .Version }}"
+    env: [CGO_ENABLED=0]
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath, -mod=readonly]
+    ldflags:
+      - -s -w -X github.com/dannysheehan/terraform-provider-taloshv/internal/provider.version={{ .Version }}
+archives:
+  - formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files: [LICENSE]
+checksum:
+  name_template: "{{ .ProjectName }}_{{ .Version }}_SHA256SUMS"
+  algorithm: sha256
+changelog:
+  disable: true
