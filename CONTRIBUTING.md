@@ -36,3 +36,5 @@ Run `golangci-lint run ./...` and `terraform fmt -check -recursive examples`
 locally. Scan the built executable with
 `govulncheck -mode=binary bin/terraform-provider-taloshv`. Binary analysis
 checks the linked build. Test additional platforms separately.
+
+See [GitHub prereleases](docs/releases.md) for packaging, signing and verification.

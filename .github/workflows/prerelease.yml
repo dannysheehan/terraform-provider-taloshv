@@ -1,0 +1,107 @@
+name: Prerelease
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Prerelease version without v (for example 0.1.0-alpha.1)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prerelease-${{ github.event.pull_request.number || 'publish' }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: Package and validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: "1.16.2"
+          terraform_wrapper: false
+      - name: Install verified GoReleaser
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 https://github.com/goreleaser/goreleaser/releases/download/v2.20.7/goreleaser_Linux_x86_64.tar.gz -o gr.tar.gz
+          echo '64e922d54505a8ac65e01b8d494833092c28310c49f4601a41a9d5bc7cda8553  gr.tar.gz' | sha256sum -c -
+          tar xzf gr.tar.gz goreleaser
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Build and verify archives
+        env:
+          VERSION: ${{ inputs.version || '0.0.0-alpha.1' }}
+          GOMAXPROCS: "3"
+        run: bash scripts/package.sh "$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        with:
+          name: packages
+          path: |
+            dist/packages/*.zip
+            dist/packages/*_SHA256SUMS
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  publish:
+    name: Sign and publish prerelease
+    needs: package
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'dannysheehan/terraform-provider-taloshv'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      checks: read
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: packages
+      - name: Check main and release eligibility
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs" |
+            jq -e '[.check_runs[] | select(.app.slug == "github-actions" and .conclusion == "success") | .name] |
+              contains(["Provider checks", "Security checks", "Analyze (actions)", "Analyze (go)"])'
+          gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$VERSION" |
+            jq -e --arg tag "refs/tags/v$VERSION" 'all(.[]; .ref != $tag)'
+      - name: Sign and verify the checksum manifest
+        working-directory: packages
+        run: |
+          curl -fsSL --retry 3 https://github.com/sigstore/cosign/releases/download/v3.1.7/cosign-linux-amd64 -o "$RUNNER_TEMP/cosign"
+          echo "51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe  $RUNNER_TEMP/cosign" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/cosign"
+          sums="terraform-provider-taloshv_${VERSION}_SHA256SUMS"
+          sha256sum -c "$sums"
+          "$RUNNER_TEMP/cosign" sign-blob --yes --bundle "$sums.sigstore.json" "$sums"
+          "$RUNNER_TEMP/cosign" verify-blob --bundle "$sums.sigstore.json" \
+            --certificate-identity "https://github.com/$GITHUB_WORKFLOW_REF" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-github-workflow-sha "$GITHUB_SHA" "$sums"
+      - name: Publish GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: packages
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Talos Hypervisor provider v$VERSION" --prerelease --latest=false \
+            --notes "Experimental GitHub prerelease from $GITHUB_SHA. See docs/releases.md for signature verification. Review SECURITY.md before any VM writes. Only Linux amd64 was exercised with Terraform." \
+            ./*.zip ./*_SHA256SUMS ./*.sigstore.json
