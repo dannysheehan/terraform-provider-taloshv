@@ -1,8 +1,8 @@
 # VM lifecycle roadmap
 
-The current milestone exposes observed host inventory only.
-The next feasibility work is stable host and guest identity, immutable
-image selection and conflict detection for Talos machine configuration.
+The first VM resource supports one UEFI guest per resource, a pinned
+image, one disk, one NIC, key-only initialization, import, persistent power
+changes and graceful retirement. See the [resource guide](resources/virtual_machine.md).
 
 | Reference | Design to evaluate |
 | --- | --- |
@@ -11,16 +11,14 @@ image selection and conflict detection for Talos machine configuration.
 | [Proxmox](https://github.com/bpg/terraform-provider-proxmox/blob/main/docs/resources/virtual_environment_vm.md) | Node selection, cloud-init and observed addresses |
 | [libvirt](https://github.com/dmacvicar/terraform-provider-libvirt) | Independent compute and volume lifecycles |
 
-Before enabling writes, demonstrate all of the following on disposable hosts.
+## Next work
 
-1. Preview a single named VM document patch and reject competing changes,
-   including full host configuration applies from other Terraform states.
-2. Check all guest commitments and pool capacity. Refuse existing names and
-   retained disk collisions. Require explicit import and detect replacements.
-3. Test interrupted creates, repeat plans, drift and unavailable hosts.
-   Distinguish desired power from temporary runtime overrides.
-4. Verify graceful shutdown before document removal, retain disks by default
-   and prove that unrelated guests survive. Never take ownership implicitly.
-5. Test Terraform and OpenTofu separately before claiming support.
+1. Investigate cross-controller locking and conditional writes before
+   supporting simultaneous writers. The current design requires exclusive access.
+2. Test recovery from real API interruptions and host reboot during power changes.
+3. Add optional address discovery, multiple disks and NICs, and hardware updates
+   with explicit restart semantics. Keep permanent disk deletion separate.
+4. Run dedicated acceptance tests on additional images, remote pools and
+   OpenTofu. Vagrant compatibility results do not validate this provider.
 
 See [Talos VM configuration and power semantics](https://docs.siderolabs.com/hypervisor/virtual-machines/create-and-configure-a-virtual-machine).

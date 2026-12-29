@@ -1,0 +1,196 @@
+package provider
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-log/tflog"
+	"github.com/siderolabs/talos/pkg/machinery/client"
+)
+
+type virtualMachine struct{}
+
+var _ resource.ResourceWithModifyPlan = (*virtualMachine)(nil)
+var _ resource.ResourceWithImportState = (*virtualMachine)(nil)
+
+func (*virtualMachine) Metadata(_ context.Context, req resource.MetadataRequest, r *resource.MetadataResponse) {
+	r.TypeName = req.ProviderTypeName + "_virtual_machine"
+}
+
+func (*virtualMachine) Schema(_ context.Context, _ resource.SchemaRequest, r *resource.SchemaResponse) {
+	str := schema.StringAttribute{Required: true}
+	num := schema.Int64Attribute{Required: true}
+	observed := schema.StringAttribute{Computed: true}
+	r.Schema = schema.Schema{Description: "Experimental Talos UEFI guest. Destroy retains the disk.", Attributes: map[string]schema.Attribute{
+		"node": str, "expected_hostname": str, "name": str, "num_cpus": num, "memory_mib": num,
+		"id": observed, "power_state": str, "observed_power_state": observed, "stage": observed,
+		"disk": schema.SingleNestedAttribute{Required: true, Attributes: map[string]schema.Attribute{
+			"pool": str, "size_gib": num, "library": str, "image": str, "digest": str,
+		}},
+		"network_interface": schema.SingleNestedAttribute{Required: true, Attributes: map[string]schema.Attribute{"link": str}},
+		"initialization":    schema.SingleNestedAttribute{Required: true, Attributes: map[string]schema.Attribute{"ssh_public_key": str}},
+	}}
+}
+
+func session(ctx context.Context, v vm, write bool, run func(context.Context, backend) error) error {
+	if e := v.target(); e != nil {
+		return e
+	}
+	path := os.Getenv("TALOSCONFIG")
+	if !filepath.IsAbs(path) || len(filepath.SplitList(path)) != 1 {
+		return errors.New("set TALOSCONFIG to one absolute path")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
+	defer cancel()
+	if write {
+		unlock, e := lock(ctx)
+		if e != nil {
+			return e
+		}
+		defer unlock()
+	}
+	c, e := client.New(ctx, client.WithConfigFromFile(path))
+	if e != nil {
+		return errors.New("cannot open the Talos client. Check the active context")
+	}
+	defer func() {
+		if closeErr := c.Close(); closeErr != nil {
+			tflog.Warn(ctx, "Talos client cleanup failed after operation")
+		}
+	}()
+	return run(client.WithNode(ctx, v.Node), api{c: c})
+}
+
+func (*virtualMachine) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, r *resource.ModifyPlanResponse) {
+	var v vm
+	remove := req.Plan.Raw.IsNull()
+	if remove {
+		if req.State.Raw.IsNull() {
+			return
+		}
+		r.Diagnostics.Append(req.State.Get(ctx, &v)...)
+	} else {
+		if !req.Config.Raw.IsFullyKnown() {
+			return
+		}
+		r.Diagnostics.Append(req.Plan.Get(ctx, &v)...)
+	}
+	if r.Diagnostics.HasError() {
+		return
+	}
+	if err := v.validate(); err != nil {
+		r.Diagnostics.AddError("Invalid VM", err.Error())
+		return
+	}
+	if !remove && !req.State.Raw.IsNull() {
+		var old vm
+		r.Diagnostics.Append(req.State.Get(ctx, &old)...)
+		if r.Diagnostics.HasError() {
+			return
+		}
+		v.ID, v.Power, v.Stage = old.ID, old.Power, old.Stage
+		if !powerEdit(old, v) {
+			r.Diagnostics.AddError("Unsupported VM edit", "Hardware and initialization are immutable. Use a new name and migrate explicitly.")
+			return
+		}
+		if v.Desired != old.Desired {
+			e := session(ctx, v, false, func(ctx context.Context, b backend) error { return transition(ctx, b, &v, &old, false, true) })
+			if e != nil {
+				r.Diagnostics.AddError("Power preflight failed", e.Error())
+			}
+		}
+		return
+	}
+	if !remove {
+		v.ID = types.StringValue(v.prefix() + strings.Repeat("0", 32))
+	}
+	err := session(ctx, v, false, func(ctx context.Context, b backend) error { return change(ctx, b, &v, remove, true) })
+	if err != nil {
+		r.Diagnostics.AddError("VM preflight failed", err.Error())
+	}
+}
+
+func (*virtualMachine) Create(ctx context.Context, req resource.CreateRequest, r *resource.CreateResponse) {
+	var v vm
+	r.Diagnostics.Append(req.Plan.Get(ctx, &v)...)
+	if r.Diagnostics.HasError() {
+		return
+	}
+	var token [16]byte
+	rand.Read(token[:])
+	v.ID = types.StringValue(v.prefix() + hex.EncodeToString(token[:]))
+	err := session(ctx, v, true, func(ctx context.Context, b backend) error { return change(ctx, b, &v, false, false) })
+	if err != nil {
+		r.Diagnostics.AddError("VM creation incomplete", err.Error()+". If the definition was persisted, recover with import ID "+v.ID.ValueString())
+		return
+	}
+	r.Diagnostics.Append(r.State.Set(ctx, &v)...)
+}
+
+func (*virtualMachine) Read(ctx context.Context, req resource.ReadRequest, r *resource.ReadResponse) {
+	var v vm
+	r.Diagnostics.Append(req.State.Get(ctx, &v)...)
+	if r.Diagnostics.HasError() {
+		return
+	}
+	e := session(ctx, v, false, func(ctx context.Context, b backend) error { return refresh(ctx, b, &v, false) })
+	if e != nil {
+		r.Diagnostics.AddError("Cannot verify managed VM", e.Error())
+		return
+	}
+	r.Diagnostics.Append(r.State.Set(ctx, &v)...)
+}
+
+func (*virtualMachine) Update(ctx context.Context, req resource.UpdateRequest, r *resource.UpdateResponse) {
+	var v, old vm
+	r.Diagnostics.Append(req.State.Get(ctx, &old)...)
+	r.Diagnostics.Append(req.Plan.Get(ctx, &v)...)
+	if r.Diagnostics.HasError() {
+		return
+	}
+	v.ID = old.ID
+	e := session(ctx, v, true, func(ctx context.Context, b backend) error { return transition(ctx, b, &v, &old, false, false) })
+	if e != nil {
+		r.Diagnostics.AddError("Power transition incomplete", e.Error())
+		return
+	}
+	r.Diagnostics.Append(r.State.Set(ctx, &v)...)
+}
+
+func (*virtualMachine) Delete(ctx context.Context, req resource.DeleteRequest, r *resource.DeleteResponse) {
+	var v vm
+	r.Diagnostics.Append(req.State.Get(ctx, &v)...)
+	if r.Diagnostics.HasError() {
+		return
+	}
+	e := session(ctx, v, true, func(ctx context.Context, b backend) error { return change(ctx, b, &v, true, false) })
+	if e != nil {
+		r.Diagnostics.AddError("Retirement incomplete", e.Error())
+		return
+	}
+	r.Diagnostics.AddWarning("Guest disk retained", "Inspect "+v.Disk.Pool+"/"+v.Name+"__root.img before reusing this name.")
+}
+
+func (*virtualMachine) ImportState(ctx context.Context, req resource.ImportStateRequest, r *resource.ImportStateResponse) {
+	fields := strings.Split(req.ID, "/")
+	if len(fields) != 4 || !ownerPattern.MatchString(fields[3]) {
+		r.Diagnostics.AddError("Invalid import", "Use the original node/hostname/name/generation ID.")
+		return
+	}
+	v := vm{Node: fields[0], Hostname: fields[1], Name: fields[2], ID: types.StringValue(req.ID)}
+	e := session(ctx, v, false, func(ctx context.Context, b backend) error { return refresh(ctx, b, &v, true) })
+	if e != nil {
+		r.Diagnostics.AddError("Cannot import VM", e.Error())
+		return
+	}
+	r.Diagnostics.Append(r.State.Set(ctx, &v)...)
+}
