@@ -38,7 +38,7 @@ func refresh(ctx context.Context, b backend, v *vm, importing bool) error {
 		return errOwnership
 	}
 	if s.power == "" {
-		return errors.New("Definition present but runtime status unavailable. Retry refresh.")
+		return errors.New("definition present but runtime status unavailable. Retry refresh")
 	}
 	v.Power = types.StringValue(s.power)
 	v.Stage = types.StringValue(s.stage)
@@ -80,10 +80,10 @@ func next(ctx context.Context, b backend, s snapshot, v vm, remove bool, old *vm
 		}
 	} else {
 		if v.Desired != "running" {
-			return nil, errors.New("First create the guest running to provision its disk.")
+			return nil, errors.New("first create the guest running to provision its disk")
 		}
 		if s.current != nil || s.power != "" {
-			return nil, errors.New("VM name already in use. No implicit adoption.")
+			return nil, errors.New("VM name already in use. No implicit adoption")
 		}
 		m, e := v.document(s.hostID)
 		if e != nil {
@@ -101,11 +101,11 @@ func next(ctx context.Context, b backend, s snapshot, v vm, remove bool, old *vm
 	// Reject any round-trip changes before sending a full host configuration.
 	parsed, e := configloader.NewFromBytes(data)
 	if e != nil {
-		return nil, errors.New("Cannot reload proposed machine documents.")
+		return nil, errors.New("cannot reload proposed machine documents")
 	}
 	canonical, e := encode(parsed.Documents())
 	if e != nil || !bytes.Equal(canonical, data) {
-		return nil, errors.New("Machine configuration failed round-trip verification.")
+		return nil, errors.New("machine configuration failed round-trip verification")
 	}
 	return data, nil
 }
@@ -113,7 +113,7 @@ func next(ctx context.Context, b backend, s snapshot, v vm, remove bool, old *vm
 func preview(ctx context.Context, b backend, s snapshot, data []byte) error {
 	diff, e := textdiff.Diff(string(s.raw), string(data))
 	if e != nil || diff == "" {
-		return errors.New("Unexpected empty or invalid configuration diff.")
+		return errors.New("unexpected empty or invalid configuration diff")
 	}
 	return b.apply(ctx, data, diff)
 }
@@ -125,7 +125,7 @@ func same(a, z snapshot) bool {
 func wait(ctx context.Context) error {
 	select {
 	case <-ctx.Done():
-		return errors.New("Timed out waiting for Talos. Inspect inventory before retrying.")
+		return errors.New("timed out waiting for Talos. Inspect inventory before retrying")
 	case <-time.After(2 * time.Second):
 		return nil
 	}
@@ -137,7 +137,7 @@ func change(ctx context.Context, b backend, v *vm, remove, planOnly bool) error 
 
 func transition(ctx context.Context, b backend, v *vm, old *vm, remove, planOnly bool) error {
 	if old != nil && !powerEdit(*old, *v) {
-		return errors.New("Only a power state change is supported.")
+		return errors.New("only a power state change is supported")
 	}
 	s, e := b.snapshot(ctx, *v)
 	if e != nil {
@@ -155,11 +155,11 @@ func transition(ctx context.Context, b backend, v *vm, old *vm, remove, planOnly
 		return e
 	}
 	if !same(s, cur) {
-		return errors.New("Host changed during preview. Replan.")
+		return errors.New("host changed during preview. Replan")
 	}
 	if remove || v.Desired == "stopped" {
 		if cur.stage != "ready" || (cur.power != "running" && cur.power != "stopped") {
-			return errors.New("Guest is not ready for graceful retirement.")
+			return errors.New("guest is not ready for graceful retirement")
 		}
 		if cur.power == "running" {
 			if e = b.stop(ctx, v.Name); e != nil {
@@ -171,7 +171,7 @@ func transition(ctx context.Context, b backend, v *vm, old *vm, remove, planOnly
 					return e
 				}
 				if !same(s, cur) {
-					return errors.New("Configuration changed during stop. Definition retained.")
+					return errors.New("configuration changed during stop. Definition retained")
 				}
 				if cur.power == "stopped" && cur.stage == "ready" {
 					break
@@ -183,10 +183,10 @@ func transition(ctx context.Context, b backend, v *vm, old *vm, remove, planOnly
 		}
 	} else if old != nil {
 		if cur.power != s.power || cur.stage != "ready" {
-			return errors.New("Power changed during preview.")
+			return errors.New("power changed during preview")
 		}
 	} else if cur.power != "" {
-		return errors.New("Runtime status appeared during preview.")
+		return errors.New("runtime status appeared during preview")
 	}
 	if e = b.apply(ctx, data, ""); e != nil {
 		return e
@@ -219,7 +219,7 @@ func transition(ctx context.Context, b backend, v *vm, old *vm, remove, planOnly
 				return nil
 			}
 		} else if !bytes.Equal(cur.raw, s.raw) {
-			return errors.New("Unexpected post-apply configuration. Inspect the node before further changes.")
+			return errors.New("unexpected post-apply configuration. Inspect the node before further changes")
 		}
 		if e = wait(ctx); e != nil {
 			return e

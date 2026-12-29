@@ -60,13 +60,13 @@ var (
 	identifier    = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$")
 	digestPattern = regexp.MustCompile("^sha256:[a-f0-9]{64}$")
 	ownerPattern  = regexp.MustCompile("^[0-9a-f]{32}$")
-	errOwnership  = errors.New("VM definition, host identity or generation differs. Refusing adoption or modification.")
+	errOwnership  = errors.New("VM definition, host identity or generation differs. Refusing adoption or modification")
 )
 
 func (v vm) target() error {
 	ip, e := netip.ParseAddr(v.Node)
 	if e != nil || !ip.Is4() || !label.MatchString(v.Hostname) || !label.MatchString(v.Name) {
-		return errors.New("Use one IPv4 address, a short hostname and a lowercase DNS label for the VM.")
+		return errors.New("use one IPv4 address, a short hostname and a lowercase DNS label for the VM")
 	}
 	return nil
 }
@@ -76,23 +76,23 @@ func (v vm) validate() error {
 		return err
 	}
 	if v.Desired != "running" && v.Desired != "stopped" {
-		return errors.New("Set power_state to running or stopped.")
+		return errors.New("set power_state to running or stopped")
 	}
 	d := v.Disk
 	if v.CPUs < 1 || v.CPUs > 1024 || v.Memory < 256 || v.Memory > 1<<30 || d.Size < 1 || d.Size > 1<<20 {
-		return errors.New("Invalid CPU, memory or disk size. Minimum memory is 256 MiB.")
+		return errors.New("invalid CPU, memory or disk size. Minimum memory is 256 MiB")
 	}
 	for _, s := range []string{d.Pool, d.Library, d.Image, v.Network.Link} {
 		if !identifier.MatchString(s) {
-			return errors.New("Invalid pool, library, file or link name.")
+			return errors.New("invalid pool, library, file or link name")
 		}
 	}
 	if !digestPattern.MatchString(d.Digest) {
-		return errors.New("Pin the image using sha256: followed by 64 lowercase hex digits.")
+		return errors.New("pin the image using sha256: followed by 64 lowercase hex digits")
 	}
 	k, _, _, _, e := ssh.ParseAuthorizedKey([]byte(v.Init.Key))
 	if e != nil || k.Type() != ssh.KeyAlgoED25519 || strings.TrimSpace(string(ssh.MarshalAuthorizedKey(k))) != v.Init.Key {
-		return errors.New("Provide one canonical Ed25519 public key without options or comment.")
+		return errors.New("provide one canonical Ed25519 public key without options or comment")
 	}
 	return nil
 }
@@ -140,7 +140,7 @@ guest:
 `, v.Name, v.Desired, v.CPUs, size, v.Network.Link, v.Disk.Pool, v.Disk.Size, v.Disk.Library, v.Disk.Image, v.Disk.Digest, v.Disk.Pool, keyPrefix+v.Init.Key+"\n", "instance-id: "+tag+"\nlocal-hostname: "+v.Name+"\n")
 	doc, e := configloader.NewFromBytes([]byte(raw))
 	if e != nil || len(doc.Documents()) != 1 {
-		return nil, errors.New("Invalid VM document.")
+		return nil, errors.New("invalid VM document")
 	}
 	m, ok := doc.Documents()[0].(*hv.VirtualMachineConfigV1Alpha1)
 	if !ok {
@@ -152,11 +152,11 @@ guest:
 func encode(docs []config.Document) ([]byte, error) {
 	c, err := container.New(docs...)
 	if err != nil {
-		return nil, errors.New("Cannot construct machine documents.")
+		return nil, errors.New("cannot construct machine documents")
 	}
 	b, err := c.EncodeBytes(encoder.WithComments(encoder.CommentsDisabled))
 	if err != nil {
-		return nil, errors.New("Cannot encode machine documents.")
+		return nil, errors.New("cannot encode machine documents")
 	}
 	return b, nil
 }
@@ -189,13 +189,17 @@ func (v *vm) recover(m *hv.VirtualMachineConfigV1Alpha1, hostID string) error {
 	if !ok {
 		return errOwnership
 	}
+	diskGiB, memoryMiB := d.Size()/gib, m.Memory().Size()/mib
+	if diskGiB > 1<<20 || memoryMiB > 1<<30 || d.Size()%gib != 0 || m.Memory().Size()%mib != 0 {
+		return errOwnership
+	}
 	candidate := *v
 	candidate.Desired = m.PowerState().String()
 	candidate.Init.Key = strings.TrimSuffix(strings.TrimPrefix(ci.UserData(), keyPrefix), "\n")
-	candidate.Disk = disk{Pool: d.Pool(), Size: int64(d.Size() / gib), Library: img.Library(), Image: img.File(), Digest: img.Digest()}
+	candidate.Disk = disk{Pool: d.Pool(), Size: int64(diskGiB), Library: img.Library(), Image: img.File(), Digest: img.Digest()}
 	candidate.Network.Link = m.Networking().Interfaces()[0].Link()
 	candidate.CPUs = int64(m.CPU().Count())
-	candidate.Memory = int64(m.Memory().Size() / mib)
+	candidate.Memory = int64(memoryMiB)
 	if !candidate.matches(m, hostID) {
 		return errOwnership
 	}

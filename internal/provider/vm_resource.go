@@ -13,6 +13,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-log/tflog"
 	"github.com/siderolabs/talos/pkg/machinery/client"
 )
 
@@ -46,7 +47,7 @@ func session(ctx context.Context, v vm, write bool, run func(context.Context, ba
 	}
 	path := os.Getenv("TALOSCONFIG")
 	if !filepath.IsAbs(path) || len(filepath.SplitList(path)) != 1 {
-		return errors.New("Set TALOSCONFIG to one absolute path.")
+		return errors.New("set TALOSCONFIG to one absolute path")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
@@ -59,9 +60,13 @@ func session(ctx context.Context, v vm, write bool, run func(context.Context, ba
 	}
 	c, e := client.New(ctx, client.WithConfigFromFile(path))
 	if e != nil {
-		return errors.New("Cannot open the Talos client. Check the active context.")
+		return errors.New("cannot open the Talos client. Check the active context")
 	}
-	defer c.Close()
+	defer func() {
+		if closeErr := c.Close(); closeErr != nil {
+			tflog.Warn(ctx, "Talos client cleanup failed after operation")
+		}
+	}()
 	return run(client.WithNode(ctx, v.Node), api{c: c})
 }
 
@@ -125,7 +130,7 @@ func (*virtualMachine) Create(ctx context.Context, req resource.CreateRequest, r
 	v.ID = types.StringValue(v.prefix() + hex.EncodeToString(token[:]))
 	err := session(ctx, v, true, func(ctx context.Context, b backend) error { return change(ctx, b, &v, false, false) })
 	if err != nil {
-		r.Diagnostics.AddError("VM creation incomplete", err.Error()+" If the definition was persisted, recover with import ID "+v.ID.ValueString())
+		r.Diagnostics.AddError("VM creation incomplete", err.Error()+". If the definition was persisted, recover with import ID "+v.ID.ValueString())
 		return
 	}
 	r.Diagnostics.Append(r.State.Set(ctx, &v)...)

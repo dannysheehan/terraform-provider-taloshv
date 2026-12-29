@@ -295,3 +295,32 @@ func TestMissingStatusAndDrift(t *testing.T) {
 		t.Fatal("modified VM accepted")
 	}
 }
+
+func TestRejectOversizedGuestCommitments(t *testing.T) {
+	t.Setenv("TALOSHV_MAX_CPUS", "4")
+	t.Setenv("TALOSHV_MAX_MEMORY_MIB", "4096")
+	t.Setenv("TALOSHV_MAX_POOL_GIB", "48")
+	for _, field := range []string{"memory", "disk"} {
+		t.Run(field, func(t *testing.T) {
+			v := sample(t)
+			m, err := v.document("host")
+			if err != nil {
+				t.Fatal(err)
+			}
+			size := &m.MemoryConfig.MemorySize
+			if field == "disk" {
+				size = &m.DisksConfig[0].DiskSize
+			}
+			if err := size.UnmarshalText([]byte("8EiB")); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := commitments(v, []config.Document{m}); err == nil {
+				t.Fatal("accepted out-of-range byte count")
+			}
+			original := v
+			if err := v.recover(m, "host"); err == nil || v != original {
+				t.Fatal("unsafe size imported into state")
+			}
+		})
+	}
+}

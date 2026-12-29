@@ -74,8 +74,12 @@ func (*host) Read(ctx context.Context, req datasource.ReadRequest, r *datasource
 		r.Diagnostics.AddError("Talos client unavailable", "Check the client configuration and current context.")
 		return
 	}
-	defer c.Close()
-	if err = inv.read(client.WithNode(ctx, inv.Node), c.COSI); err != nil {
+	defer func() {
+		if closeErr := c.Close(); closeErr != nil {
+			r.Diagnostics.AddWarning("Talos connection cleanup", "Could not close the inventory client.")
+		}
+	}()
+	if err = inv.read(client.WithNode(ctx, inv.Node), c.State()); err != nil {
 		r.Diagnostics.AddError("Talos inventory unavailable", err.Error())
 		return
 	}
@@ -86,22 +90,22 @@ func (*host) Read(ctx context.Context, req datasource.ReadRequest, r *datasource
 func (i *inventory) read(ctx context.Context, st state.CoreStateReader) error {
 	h, err := safe.StateGetByID[*network.HostnameStatus](ctx, st, network.HostnameID)
 	if err != nil {
-		return errors.New("Cannot read node hostname. Check the endpoint and access.")
+		return errors.New("cannot read node hostname. Check the endpoint and access")
 	}
 	if h.TypedSpec().Hostname != i.Hostname {
-		return errors.New("Target hostname mismatch.")
+		return errors.New("target hostname mismatch")
 	}
 	vms, err := safe.StateListAll[*hypervisor.VirtualMachineStatus](ctx, st)
 	if err != nil {
-		return errors.New("Cannot list VM statuses.")
+		return errors.New("cannot list VM statuses")
 	}
 	pools, err := safe.StateListAll[*storage.StoragePoolStatus](ctx, st)
 	if err != nil {
-		return errors.New("Cannot list storage pool statuses.")
+		return errors.New("cannot list storage pool statuses")
 	}
 	libs, err := safe.StateListAll[*hypervisor.ContentLibraryStatus](ctx, st)
 	if err != nil {
-		return errors.New("Cannot list content library statuses.")
+		return errors.New("cannot list content library statuses")
 	}
 	i.VMs = make(map[string]guest)
 	i.Pools = make(map[string]string)
