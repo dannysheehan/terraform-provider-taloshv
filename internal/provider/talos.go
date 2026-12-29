@@ -1,0 +1,352 @@
+package provider
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/cosi-project/runtime/pkg/safe"
+	"github.com/cosi-project/runtime/pkg/state"
+	machine "github.com/siderolabs/talos/pkg/machinery/api/machine"
+	"github.com/siderolabs/talos/pkg/machinery/client"
+	"github.com/siderolabs/talos/pkg/machinery/config/config"
+	hv "github.com/siderolabs/talos/pkg/machinery/config/types/hypervisor"
+	cfg "github.com/siderolabs/talos/pkg/machinery/resources/config"
+	"github.com/siderolabs/talos/pkg/machinery/resources/hardware"
+	"github.com/siderolabs/talos/pkg/machinery/resources/hypervisor"
+	"github.com/siderolabs/talos/pkg/machinery/resources/network"
+	"github.com/siderolabs/talos/pkg/machinery/resources/storage"
+)
+
+type snapshot struct {
+	hostID, revision       string
+	docs                   []config.Document
+	raw                    []byte
+	current                *hv.VirtualMachineConfigV1Alpha1
+	power, stage, override string
+}
+
+type api struct{ c *client.Client }
+
+func (a api) snapshot(ctx context.Context, v vm) (snapshot, error) {
+	var s snapshot
+	h, e := safe.StateGetByID[*network.HostnameStatus](ctx, a.c.COSI, network.HostnameID)
+	if e != nil || h.TypedSpec().Hostname != v.Hostname {
+		return s, errors.New("Cannot verify target hostname.")
+	}
+	info, e := safe.StateGetByID[*hardware.SystemInformation](ctx, a.c.COSI, hardware.SystemInformationID)
+	if e != nil || info.TypedSpec().UUID == "" {
+		return s, errors.New("Cannot verify host UUID.")
+	}
+	s.hostID = info.TypedSpec().UUID
+	p, e := safe.StateGetByID[*cfg.MachineConfig](ctx, a.c.COSI, cfg.PersistentID)
+	if e != nil {
+		return s, errors.New("Cannot read persistent machine configuration.")
+	}
+	active, e := safe.StateGetByID[*cfg.MachineConfig](ctx, a.c.COSI, cfg.ActiveID)
+	if e != nil {
+		return s, errors.New("Cannot read active machine configuration.")
+	}
+	s.docs = p.Container().Documents()
+	if len(s.docs) == 0 || p.Container().RawV1Alpha1() == nil {
+		return s, errors.New("Missing base machine configuration.")
+	}
+	s.raw, e = encode(s.docs)
+	if e != nil {
+		return s, e
+	}
+	b, e := encode(active.Container().Documents())
+	if e != nil || !bytes.Equal(s.raw, b) {
+		return s, errors.New("Active and persistent configuration differ. Resolve pending host changes first.")
+	}
+	s.revision = p.Metadata().Version().String() + "/" + active.Metadata().Version().String()
+	for _, doc := range s.docs {
+		if m, ok := doc.(*hv.VirtualMachineConfigV1Alpha1); ok && m.Name() == v.Name {
+			if s.current != nil {
+				return s, errOwnership
+			}
+			s.current = m
+		}
+	}
+	status, e := safe.StateGetByID[*hypervisor.VirtualMachineStatus](ctx, a.c.COSI, v.Name)
+	if e == nil {
+		s.power = status.TypedSpec().PowerState.String()
+		s.stage = status.TypedSpec().Stage.String()
+	} else if !state.IsNotFoundError(e) {
+		return s, errors.New("Cannot read VM runtime status.")
+	}
+	override, e := safe.StateGetByID[*hypervisor.VirtualMachinePowerOverride](ctx, a.c.COSI, v.Name)
+	if e == nil {
+		s.override = override.TypedSpec().PowerState
+	} else if !state.IsNotFoundError(e) {
+		return s, errors.New("Cannot verify runtime power override.")
+	}
+	return s, nil
+}
+
+func (a api) apply(ctx context.Context, data []byte, diff string) error {
+	preview := diff != ""
+	r, e := a.c.ApplyConfiguration(ctx, &machine.ApplyConfigurationRequest{Data: data, Mode: machine.ApplyConfigurationRequest_NO_REBOOT, DryRun: preview})
+	if e != nil || len(r.GetMessages()) != 1 {
+		return fmt.Errorf("Talos configuration request failed (dry run %t). Inspect the node before retrying.", preview)
+	}
+	msg := r.Messages[0]
+	_, actual, found := strings.Cut(msg.ModeDetails, "Config diff:\n\n")
+	if preview && (!found || actual != diff) {
+		return errors.New("Server preview differs from the expected document change.")
+	}
+	if msg.Mode != machine.ApplyConfigurationRequest_NO_REBOOT {
+		return errors.New("Talos did not confirm no-reboot mode.")
+	}
+	return nil
+}
+
+func (a api) stop(ctx context.Context, name string) error {
+	_, e := a.c.HypervisorService().Stop(ctx, &machine.VirtualMachineStopRequest{Name: name, Force: false})
+	if e != nil {
+		return errors.New("Graceful stop request failed. Definition retained.")
+	}
+	return nil
+}
+
+func (a api) file(ctx context.Context, path string) (string, error) {
+	f, e := a.c.Read(ctx, path)
+	if e != nil {
+		return "", errors.New("Cannot read host memory accounting.")
+	}
+	defer f.Close()
+	b, e := io.ReadAll(io.LimitReader(f, 65536))
+	if e != nil {
+		return "", errors.New("Cannot read memory counters.")
+	}
+	return strings.TrimSpace(string(b)), nil
+}
+
+func counter(raw, key string) (int64, error) {
+	for line := range strings.Lines(raw) {
+		fields := strings.Fields(line)
+		if len(fields) > 1 && fields[0] == key {
+			n, e := strconv.ParseInt(fields[1], 10, 64)
+			if e == nil && n >= 0 {
+				return n, nil
+			}
+		}
+	}
+	return 0, errors.New("Invalid memory counter.")
+}
+
+func checkRAM(request, total int64, ceiling, current, stats string) error {
+	if ceiling == "max" {
+		return nil
+	}
+	limit, e := strconv.ParseInt(ceiling, 10, 64)
+	used, e2 := strconv.ParseInt(current, 10, 64)
+	if e != nil || e2 != nil || used < 0 || limit < 0 || total > limit-512*mib {
+		return errors.New("VM allocations plus 512 MiB exceed the group limit or counters are invalid.")
+	}
+	free := limit - used
+	needed := request + 512*mib
+	if free >= needed {
+		return nil
+	}
+	cache := used
+	for _, key := range []string{"file", "inactive_file", "file_dirty", "file_writeback", "file_mapped", "shmem", "unevictable"} {
+		n, e := counter(stats, key)
+		if e != nil {
+			return e
+		}
+		if key == "file" || key == "inactive_file" {
+			cache = min(cache, n)
+		} else {
+			cache = max(0, cache-n)
+		}
+	}
+	credit := min(cache/2, int64(gib))
+	if free < 256*mib || free+credit < needed {
+		return fmt.Errorf("VM group has %d MiB free and %d MiB cache credit. Need %d MiB with 256 MiB free.", free/mib, credit/mib, needed/mib)
+	}
+	return nil
+}
+
+func commitments(v vm, docs []config.Document) (int64, error) {
+	limits := map[string]int64{}
+	for _, key := range []string{"TALOSHV_MAX_CPUS", "TALOSHV_MAX_MEMORY_MIB", "TALOSHV_MAX_POOL_GIB"} {
+		n, e := strconv.ParseInt(os.Getenv(key), 10, 31)
+		if e != nil || n < 1 {
+			return 0, fmt.Errorf("Set a positive %s budget.", key)
+		}
+		limits[key] = n
+	}
+	cpus, ram, diskBytes := limits["TALOSHV_MAX_CPUS"], limits["TALOSHV_MAX_MEMORY_MIB"]*mib, limits["TALOSHV_MAX_POOL_GIB"]*gib
+	total := int64(0)
+	for _, d := range docs {
+		m, ok := d.(*hv.VirtualMachineConfigV1Alpha1)
+		if !ok {
+			continue
+		}
+		if int64(m.CPU().Count()) > cpus || m.Memory().Size() > uint64(ram) {
+			return 0, errors.New("Configured guest CPU or RAM budget exceeded.")
+		}
+		cpus -= int64(m.CPU().Count())
+		ram -= int64(m.Memory().Size())
+		total += int64(m.Memory().Size())
+		for _, disk := range m.Disks() {
+			if disk.Pool() == v.Disk.Pool {
+				if disk.Size() > uint64(diskBytes) {
+					return 0, errors.New("Configured pool disk budget exceeded.")
+				}
+				diskBytes -= int64(disk.Size())
+			}
+		}
+	}
+	return total, nil
+}
+
+func (a api) start(ctx context.Context, name string) error {
+	_, e := a.c.HypervisorService().Start(ctx, &machine.VirtualMachineStartRequest{Name: name})
+	if e != nil {
+		return errors.New("Could not clear the runtime power override. Check VM status.")
+	}
+	return nil
+}
+
+func (a api) preflight(ctx context.Context, v vm, docs []config.Document, restart bool) error {
+	total, e := commitments(v, docs)
+	if e != nil {
+		return e
+	}
+	mem, e := a.file(ctx, "/proc/meminfo")
+	if e != nil {
+		return e
+	}
+	available, e := counter(mem, "MemAvailable:")
+	if e != nil || available < (v.Memory+512)*1024 {
+		return errors.New("Insufficient available host RAM.")
+	}
+	var values []string
+	for _, key := range []string{"max", "current", "stat"} {
+		raw, e := a.file(ctx, "/sys/fs/cgroup/virtualmachines.partition/memory."+key)
+		if e != nil {
+			return e
+		}
+		values = append(values, raw)
+	}
+	if e = checkRAM(v.Memory*mib, total, values[0], values[1], values[2]); e != nil {
+		return e
+	}
+	d := v.Disk
+	pool, e := safe.StateGetByID[*storage.StoragePoolStatus](ctx, a.c.COSI, d.Pool)
+	if e != nil || pool.TypedSpec().Phase.String() != "ready" {
+		return errors.New("Storage pool unavailable.")
+	}
+	mounts, e := a.c.Mounts(ctx)
+	if e != nil || len(mounts.GetMessages()) != 1 {
+		return errors.New("Cannot verify storage mounts.")
+	}
+	var mount string
+	var space uint64
+	for _, m := range mounts.Messages[0].Stats {
+		dir := filepath.Clean(m.MountedOn)
+		if dir != "/" && filepath.IsAbs(dir) && len(dir) > len(mount) && strings.HasPrefix(pool.TypedSpec().TargetPath+"/", dir+"/") {
+			mount = dir
+			space = m.Available
+		}
+	}
+	required := uint64(d.Size+1) * gib
+	if restart {
+		required = gib
+	}
+	if mount == "" || space < required {
+		return errors.New("Cannot verify dedicated pool mount with requested disk space plus 1 GiB.")
+	}
+	files, e := a.c.StoragePoolService().List(ctx, &machine.StoragePoolServiceListRequest{PoolId: d.Pool})
+	if e != nil {
+		return errors.New("Cannot inspect retained files.")
+	}
+	hasRoot := false
+	for {
+		f, e := files.Recv()
+		if e == io.EOF {
+			break
+		}
+		if e != nil {
+			return errors.New("Incomplete pool inventory.")
+		}
+		if restart && f.Name == v.Name+"__root.img" {
+			hasRoot = true
+			continue
+		}
+		if strings.HasPrefix(f.Name, v.Name+"__") {
+			return errors.New("Retained disk collision. Choose another name or inspect the pool.")
+		}
+	}
+	if restart {
+		if !hasRoot {
+			return errors.New("Cannot start without an existing root disk.")
+		}
+		return nil
+	}
+	list, e := a.c.ContentLibraryService().List(ctx, &machine.ContentLibraryServiceListRequest{LibraryId: d.Library})
+	if e != nil {
+		return errors.New("Cannot inspect content library.")
+	}
+	found := 0
+	for {
+		f, e := list.Recv()
+		if e == io.EOF {
+			break
+		}
+		if e != nil {
+			return errors.New("Incomplete library inventory.")
+		}
+		if slices.Contains(f.Names, d.Image) {
+			if f.Sha256 != d.Digest {
+				return errors.New("Image digest mismatch.")
+			}
+			found++
+		}
+	}
+	if found != 1 {
+		return errors.New("Expected one pinned library image.")
+	}
+	return nil
+}
+
+// All local provider processes for this account share one writer directory.
+// A stale lock requires manual inspection after a crash.
+func lock(ctx context.Context) (func(), error) {
+	if os.Getenv("TALOSHV_EXCLUSIVE_WRITER") != "1" {
+		return nil, errors.New("Coordinate all host configuration writers, then set TALOSHV_EXCLUSIVE_WRITER=1 for this run.")
+	}
+	dir, e := os.UserCacheDir()
+	if e != nil {
+		return nil, errors.New("No user cache directory.")
+	}
+	dir = filepath.Join(dir, "terraform-provider-taloshv")
+	if os.MkdirAll(dir, 0700) != nil {
+		return nil, errors.New("Cannot create provider cache directory.")
+	}
+	path := filepath.Join(dir, "writer.lock")
+	for {
+		e = os.Mkdir(path, 0700)
+		if e == nil {
+			return func() { _ = os.Remove(path) }, nil
+		}
+		if !os.IsExist(e) {
+			return nil, errors.New("Cannot acquire local writer lock.")
+		}
+		select {
+		case <-ctx.Done():
+			return nil, errors.New("Writer lock busy. Verify ongoing operations before inspecting the cache lock.")
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+}

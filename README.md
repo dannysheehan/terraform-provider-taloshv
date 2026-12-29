@@ -2,13 +2,19 @@
 
 [![Provider checks](https://github.com/dannysheehan/terraform-provider-taloshv/actions/workflows/ci.yml/badge.svg)](https://github.com/dannysheehan/terraform-provider-taloshv/actions/workflows/ci.yml)
 
-Inspect native Talos Hypervisor guests, storage pools and content libraries
+Manage native Talos Hypervisor guests and inspect storage pools and content libraries
 through Terraform. This independent community project is unaffiliated with
 Sidero Labs and HashiCorp.
 
-**Experimental, read-only.** The provider has one [host data source](docs/data-sources/host.md).
-It has no managed resources and no Registry release. VM lifecycle support
-is [planned](docs/roadmap.md). OpenTofu compatibility is unverified.
+**Experimental.** Start with the read-only [host data source](docs/data-sources/host.md).
+The [virtual machine resource](docs/resources/virtual_machine.md) creates,
+imports, gracefully stops, starts and retires UEFI guests. Retirement
+keeps root disks. There is no Registry release. OpenTofu is unverified.
+
+**Before using the VM resource**, coordinate exclusive access to the host
+configuration. Talos 1.15 applies whole machine configurations and lacks
+an atomic revision guard. Review the [safety model](SECURITY.md) and
+[roadmap](docs/roadmap.md).
 
 ```hcl
 data "taloshv_host" "worker" {
@@ -21,12 +27,12 @@ output "guests" {
 }
 ```
 
-## Try a local build
+## Try read-only inventory
 
 Use Go 1.27.5 and Terraform CLI. The first inventory run was tested on
 Linux amd64 with Terraform 1.16.2 and Talos 1.15.0. Use a trusted, existing
 Talos client configuration with access to the target node. Check its active
-context and endpoints first. All reads use the native Talos Go client.
+context and endpoints first. Inventory reads use the native Talos Go client.
 
 From the repository root, run the following in a fresh shell. Replace the
 sample node, short hostname and configuration path with your own values.

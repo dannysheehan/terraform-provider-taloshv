@@ -1,0 +1,118 @@
+# taloshv_virtual_machine
+
+One native Talos VM with a UEFI boot disk named `root`, one interface named
+`lan`, a serial console and key-only cloud-init for the image's default user.
+Start with a disposable guest. Read the [single-writer requirement](../../SECURITY.md)
+before planning. This resource uses the privileged Talos Go client.
+
+## First run
+
+Follow the [local build instructions](../../README.md) in a fresh shell.
+Keep the development override, `TALOSCONFIG`, `TF_VAR_node` and
+`TF_VAR_expected_hostname` from that example. Copy the
+[VM example](../../examples/virtual-machine/main.tf) into a **separate empty
+directory** and run Terraform there. Use one absolute Talos client config
+path and verify the active context. Set the following values for your host.
+
+```zsh
+export TF_VAR_name=demo-01 TF_VAR_link=eth0
+export TF_VAR_pool=guests TF_VAR_library=images
+export TF_VAR_image=ubuntu-24.04.img
+export TF_VAR_digest="sha256:REPLACE_WITH_VERIFIED_LOWERCASE_SHA256"
+export TF_VAR_public_key="$(awk 'NR == 1 {print $1, $2}' "$HOME/.ssh/demo_ed25519.pub")"
+
+# Example ceilings for all defined guests and the selected pool.
+export TALOSHV_MAX_CPUS=4 TALOSHV_MAX_MEMORY_MIB=4096 TALOSHV_MAX_POOL_GIB=48
+
+terraform validate
+terraform plan -out=create.tfplan
+```
+
+Review the complete plan. Verify that the selected operator has exclusive
+access to host configuration and guest power controls for the operation.
+Opt in to writes for that single command.
+
+```zsh
+TALOSHV_EXCLUSIVE_WRITER=1 terraform apply create.tfplan
+terraform plan -detailed-exitcode
+```
+
+Expect the second plan to exit zero. A server-side dry run is part of the
+plan when all inputs are known. Apply repeats the preflight with the real
+guest generation. Terraform readiness means a running, ready domain.
+Guest networking, cloud-init completion and SSH may take longer.
+
+## Schema
+
+All arguments are required. Only `power_state` can change in place.
+
+| Argument | Meaning |
+| --- | --- |
+| `node`, `expected_hostname` | Target IPv4 address and exact short hostname |
+| `name` | Unique lowercase DNS label |
+| `num_cpus`, `memory_mib` | Positive vCPU count and at least 256 MiB RAM |
+| `disk.pool`, `disk.size_gib` | Existing dedicated pool and whole GiB allocation at least as large as the image virtual size |
+| `disk.library`, `disk.image`, `disk.digest` | Existing library, file alias and trusted SHA-256 digest with `sha256:` prefix |
+| `network_interface.link` | Existing parent link suitable for guest networking |
+| `initialization.ssh_public_key` | One Ed25519 public key without comment or options |
+| `power_state` | First create with `running`. Change to `stopped` for graceful stop and back to `running` for start. |
+
+Computed attributes are `id`, `stage` and `observed_power_state`. A runtime
+override can differ from the persistent setting until host reboot. Refresh
+reports the observation. A no-change plan does not clear an operator's
+temporary override. A create or start can clear a stale stop override after
+the new matching definition is active and the domain is stopped and ready.
+
+Creation and start count stopped guests towards the CPU, memory and selected
+pool budgets. The host and VM group must have room for the guest and a
+512 MiB allowance. For a finite VM group, the allocated VM RAM plus that
+allowance must fit the ceiling. The group requires 256 MiB immediately free.
+The provider can credit up to half the estimated clean inactive file cache,
+capped at 1 GiB. Reclaim is an estimate. Disk capacity includes 1 GiB of
+free space beyond the new allocation. Use a dedicated pool with a verified
+mount. Image upload, image virtual-size inspection and permanent deletion
+are outside this resource.
+
+## Import and recovery
+
+Record the original resource ID privately. The format is
+`node/expected_hostname/name/generation`. The generation is 32 lowercase
+hex characters. Only provider-created definitions matching the original
+host UUID, generation marker and supported model are importable. Import
+reads the existing guest and leaves it untouched.
+
+```zsh
+terraform import taloshv_virtual_machine.demo "$ORIGINAL_VM_ID"
+terraform plan -detailed-exitcode
+```
+
+Use import only for recovery after ensuring no other state controls the
+guest. If a create response was lost, inspect the host first. The error
+diagnostic includes the attempted ID. If the client was interrupted,
+the cloud-init instance ID has the form `taloshv-<generation>-<fingerprint>`.
+Check that marker privately against the original guest. Never publish raw
+machine configuration. An absent definition, unavailable status or changed
+hardware halts reconciliation for inspection. No automatic takeover or
+replacement occurs. A failed power change can leave a runtime override.
+Check both the persistent document and live status before retrying.
+
+## Retirement
+
+Preview a destroy in the dedicated example directory. Verify exactly one
+expected removal. Set the exclusive writer flag on the saved-plan apply.
+The provider requests graceful shutdown, waits for stopped and ready status,
+and removes only the matching document. The operation has a four-minute
+timeout and no forced power-off fallback. A retained root disk blocks
+same-name recreation. Inspect all attachments before separately reclaiming
+or preserving the disk. Add `lifecycle { prevent_destroy = true }` to
+important VM configurations and keep independent backups.
+
+## Validation scope
+
+Linux amd64, Terraform 1.16.2, Talos 1.15.0 and an Ubuntu 24.04 cloud
+image on a local pool were exercised with 1 vCPU and 768 MiB. Checks
+covered creation, verified guest SSH, repeat plans, import into isolated
+state, conflict refusal, in-place stop and start, graceful retirement,
+disk retention and reuse of a name after separate disk cleanup. Unrelated
+host documents were compared before and after. Tests used synthetic
+concurrent edits. No live host reboot or concurrent host writer was tested.

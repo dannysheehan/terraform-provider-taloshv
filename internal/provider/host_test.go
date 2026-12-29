@@ -94,9 +94,9 @@ func TestNoPartialResultsOrRawErrors(t *testing.T) {
 		}
 	}
 }
-func TestNoManagedResources(t *testing.T) {
+func TestProviderRegistration(t *testing.T) {
 	p := New()
-	if len(p.Resources(t.Context())) != 0 || len(p.DataSources(t.Context())) != 1 {
-		t.Fatal("expected read-only host inventory")
+	if len(p.Resources(t.Context())) != 1 || len(p.DataSources(t.Context())) != 1 {
+		t.Fatal("expected one VM resource and one host data source")
 	}
 }
