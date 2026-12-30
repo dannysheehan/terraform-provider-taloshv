@@ -229,21 +229,22 @@ func TestCacheAndBudgets(t *testing.T) {
 }
 
 func TestWriterLock(t *testing.T) {
+	t.Setenv("LocalAppData", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("TALOSHV_EXCLUSIVE_WRITER", "")
-	if _, e := lock(t.Context()); e == nil {
+	if _, e := lock(t.Context(), writeConfig); e == nil {
 		t.Fatal("implicit writes allowed")
 	}
 	t.Setenv("TALOSHV_EXCLUSIVE_WRITER", "1")
-	unlock, e := lock(t.Context())
+	unlock, e := lock(t.Context(), writeConfig)
 	if e != nil {
 		t.Fatal(e)
 	}
 	defer unlock()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, e = lock(ctx); e == nil {
+	if _, e = lock(ctx, writeConfig); e == nil {
 		t.Fatal("second writer acquired lock")
 	}
 }

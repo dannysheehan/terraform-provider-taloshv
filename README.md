@@ -21,7 +21,8 @@ with the host.
 **Before using the VM resource**, coordinate exclusive access to the host
 configuration. Talos 1.15 applies whole machine configurations and lacks
 an atomic revision guard. Review the [safety model](SECURITY.md) and
-[roadmap](docs/roadmap.md).
+[roadmap](docs/roadmap.md). When [planning multiple guests](docs/resources/virtual_machine.md#planning-more-than-one-guest),
+check their combined requirements. Each resource checks capacity independently.
 
 ```hcl
 data "taloshv_host" "worker" {
