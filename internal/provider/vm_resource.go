@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -32,8 +33,9 @@ func (*virtualMachine) Schema(_ context.Context, _ resource.SchemaRequest, r *re
 	observed := schema.StringAttribute{Computed: true}
 	r.Schema = schema.Schema{Description: "Experimental Talos UEFI guest. Destroy retains the disk.", Attributes: map[string]schema.Attribute{
 		"node": str, "expected_hostname": str, "name": str, "num_cpus": num, "memory_mib": num,
-		"ipv4_address": schema.StringAttribute{Computed: true, Description: "Single usable IPv4 reported by the running guest agent, otherwise null."},
-		"id":           observed, "power_state": str, "observed_power_state": observed, "stage": observed,
+		"host_fingerprint": schema.StringAttribute{Computed: true, Sensitive: true, Description: "Fingerprint of the verified Talos system UUID, fixed during create planning."},
+		"ipv4_address":     schema.StringAttribute{Computed: true, Description: "Single usable IPv4 reported by the running guest agent, otherwise null."},
+		"id":               observed, "power_state": str, "observed_power_state": observed, "stage": observed,
 		"disk": schema.SingleNestedAttribute{Required: true, Attributes: map[string]schema.Attribute{
 			"pool": str, "size_gib": num, "library": str, "image": str, "digest": str,
 		}},
@@ -88,6 +90,37 @@ func (*virtualMachine) ModifyPlan(ctx context.Context, req resource.ModifyPlanRe
 		r.Diagnostics.Append(req.State.Get(ctx, &v)...)
 	} else {
 		if !req.Config.Raw.IsFullyKnown() {
+			if req.State.Raw.IsNull() {
+				// Bind the target even when other inputs such as the SSH key are deferred.
+				for key, field := range map[string]*string{"node": &v.Node, "expected_hostname": &v.Hostname, "name": &v.Name} {
+					var value types.String
+					r.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root(key), &value)...)
+					if r.Diagnostics.HasError() {
+						return
+					}
+					if value.IsNull() || value.IsUnknown() {
+						r.Diagnostics.AddError("Unknown VM target", "The node, expected hostname and VM name must be known before creating a saved plan.")
+						return
+					}
+					*field = value.ValueString()
+				}
+				err := session(ctx, v, false, func(ctx context.Context, b backend) error {
+					s, e := b.snapshot(ctx, v)
+					if e != nil {
+						return e
+					}
+					if s.hostID == "" {
+						return errOwnership
+					}
+					v.HostFingerprint = hostFingerprint(s.hostID)
+					return nil
+				})
+				if err != nil {
+					r.Diagnostics.AddError("Cannot bind VM target", err.Error())
+					return
+				}
+				r.Diagnostics.Append(r.Plan.SetAttribute(ctx, path.Root("host_fingerprint"), v.HostFingerprint)...)
+			}
 			return
 		}
 		r.Diagnostics.Append(req.Plan.Get(ctx, &v)...)
@@ -106,6 +139,7 @@ func (*virtualMachine) ModifyPlan(ctx context.Context, req resource.ModifyPlanRe
 			return
 		}
 		v.ID, v.Power, v.Stage = old.ID, old.Power, old.Stage
+		v.HostFingerprint = old.HostFingerprint
 		if !powerEdit(old, v) {
 			r.Diagnostics.AddError("Unsupported VM edit", "Resize CPU or memory only in a separate apply with the guest stopped. Disks, network and initialization are immutable.")
 			return
@@ -124,6 +158,10 @@ func (*virtualMachine) ModifyPlan(ctx context.Context, req resource.ModifyPlanRe
 	err := session(ctx, v, false, func(ctx context.Context, b backend) error { return change(ctx, b, &v, remove, true) })
 	if err != nil {
 		r.Diagnostics.AddError("VM preflight failed", err.Error())
+		return
+	}
+	if !remove {
+		r.Diagnostics.Append(r.Plan.SetAttribute(ctx, path.Root("host_fingerprint"), v.HostFingerprint)...)
 	}
 }
 
@@ -166,6 +204,7 @@ func (*virtualMachine) Update(ctx context.Context, req resource.UpdateRequest, r
 		return
 	}
 	v.ID = old.ID
+	v.HostFingerprint = old.HostFingerprint
 	e := session(ctx, v, true, func(ctx context.Context, b backend) error { return transition(ctx, b, &v, &old, false, false) })
 	if e != nil {
 		r.Diagnostics.AddError("VM update incomplete", e.Error())

@@ -28,7 +28,7 @@ func sample(t *testing.T) vm {
 	if e != nil {
 		t.Fatal(e)
 	}
-	v := vm{Desired: "running", Node: "192.0.2.10", Hostname: "host", Name: "demo", CPUs: 1, Memory: 768, Disk: disk{"guests", 8, "images", "ubuntu.img", "sha256:" + strings.Repeat("a", 64)}, Network: nic{"eth0"}, Init: seed{Key: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))}}
+	v := vm{HostFingerprint: hostFingerprint("uuid"), Desired: "running", Node: "192.0.2.10", Hostname: "host", Name: "demo", CPUs: 1, Memory: 768, Disk: disk{"guests", 8, "images", "ubuntu.img", "sha256:" + strings.Repeat("a", 64)}, Network: nic{"eth0"}, Init: seed{Key: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))}}
 	v.ID = types.StringValue(v.prefix() + strings.Repeat("1", 32))
 	return v
 }
@@ -57,7 +57,7 @@ func sim(t *testing.T) *simulation {
 
 func (f *simulation) snapshot(context.Context, vm) (snapshot, error) { return f.s, nil }
 
-func (f *simulation) preflight(context.Context, vm, []config.Document, bool) error { return nil }
+func (f *simulation) preflight(context.Context, vm, []config.Document, admission) error { return nil }
 
 func (f *simulation) start(context.Context, string) error {
 	f.s.power = "running"

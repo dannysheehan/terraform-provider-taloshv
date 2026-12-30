@@ -8,7 +8,7 @@ client configuration out of Git. No public provider registry is required.
 ## Install the GitHub ZIP
 
 Follow [release verification](releases.md#verify-a-download) for
-`0.1.0-alpha.3` and the correct platform. Use `linux_amd64`,
+`0.1.0-alpha.4` and the correct platform. Use `linux_amd64`,
 `darwin_arm64` for Apple Silicon or `darwin_amd64` for Intel Macs.
 Use the same version and platform below. Start in the repository root and
 replace the verified ZIP path. The following commands use OpenTofu. Set
@@ -18,7 +18,7 @@ replace the verified ZIP path. The following commands use OpenTofu. Set
 umask 077
 repo=$PWD
 cli=tofu
-version=0.1.0-alpha.3
+version=0.1.0-alpha.4
 platform=linux_amd64
 zip="$HOME/Downloads/terraform-provider-taloshv_${version}_${platform}.zip"
 case "$cli" in

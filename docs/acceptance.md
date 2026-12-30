@@ -61,3 +61,23 @@ Inspect the guest and plan logs before attempting recovery. Do not repeat
 creation after an interrupted apply. Check that unrelated host documents and
 guests are unchanged. After retirement inspect the exact detached volumes
 in the selected pool before deciding whether to reclaim them separately.
+
+## Upgrade and admission checks
+
+The development script checks that the saved create plan contains a masked
+host fingerprint. Use a build after alpha.4. Never print plan JSON to a log.
+
+For an upgrade test, import the disposable guest with the previous release
+in an isolated directory with a separate local state and the same inputs.
+Verify a no-change plan with both builds. Never apply from this second
+directory. Detach the temporary import there before continuing the lifecycle
+in the original directory.
+
+To test manual power overrides, pause after the stop phase. Start only the
+test guest with Talos runtime controls. A plan with the persistent setting
+still stopped should show no changes. Plan a change to running with the CPU
+budget below total configured vCPUs. Expect rejection. Restore the original
+budget and save a plan for the single update. Applying that plan under the
+lower budget should also fail and leave the host configuration unchanged.
+Restore the budget, replan and apply the reviewed update, then repeat the
+stop phase before resizing.
