@@ -29,7 +29,11 @@ trap 'rm -rf "$work"' EXIT
     done
   done > "$work/expected"
   diff -u <(sort "$work/expected") <(sort "${prefix}_SHA256SUMS")
-  sha256sum -c "${prefix}_SHA256SUMS"
+  cp ../../terraform-registry-manifest.json "${prefix}_manifest.json"
+  sha256sum "${prefix}_manifest.json" "${prefix}"_{darwin,linux,windows}_{amd64,arm64}.zip > "${prefix}_SHA256SUMS"
+  mkdir "$work/release"
+  cp "${prefix}_"*.zip "${prefix}_manifest.json" "${prefix}_SHA256SUMS" "$work/release/"
 )
 
+bash scripts/check-release.sh "$RELEASE_VERSION" "$work/release"
 bash scripts/test-package.sh "$RELEASE_VERSION" linux_amd64

@@ -13,7 +13,8 @@ a guest.
 · [Known limitations](#known-limitations)
 
 This independent community provider is unaffiliated with Sidero Labs and
-HashiCorp. Packages are available through GitHub Releases only.
+HashiCorp. Packages are available through GitHub Releases only. See the
+[provider overview](docs/index.md) for configuration and authentication.
 
 ## Features
 

@@ -44,9 +44,9 @@ GOMAXPROCS=3 bash scripts/package.sh 0.1.0-beta.1
 
 This replaces only the generated `dist/packages/` directory. GoReleaser
 uses snapshot mode for packaging without a tag or publication. The script
-tests the versioned provider, checks six ZIPs and their SHA-256 hashes, and
+tests the versioned provider, checks the manifest and six ZIP hashes, and
 installs the Linux amd64 ZIP into a temporary Terraform filesystem mirror to
-validate both examples and inspect the resource and data source schemas.
+validate both examples and the Registry overview, then inspect the resource and data source schemas.
 
 GitHub Actions checks both Terraform and checksum-pinned OpenTofu 1.13.14
 on Linux amd64 and macOS 26 Intel and Apple Silicon
@@ -56,23 +56,99 @@ before publication. These tests do not connect to Talos or exercise live
 VM operations. A separate Windows job runs mount tests. Linux arm64 and
 both Windows packages still need native CLI installation tests.
 
+## Registry packaging and signing
+
+The published beta.1 ZIPs use Sigstore. The following procedure applies to
+new builds. Do not replace existing releases. The [Registry overview](index.md)
+uses beta.2 as an example pending publication.
+
+The [Registry requirements](https://developer.hashicorp.com/terraform/registry/providers/publishing)
+call for a versioned manifest and a detached binary GPG signature. The
+Plugin Framework provider serves protocol 6. The package job copies
+`terraform-registry-manifest.json` to the versioned `_manifest.json` asset.
+The checksum list covers that file and all six ZIPs. GPG and Sigstore
+authenticate the same list. The expected release has ten assets, including
+`_SHA256SUMS`, `_SHA256SUMS.sig` and `_SHA256SUMS.sigstore.json`.
+
+### Protected environment
+
+In GitHub Settings → Environments, use `release` with the single selected
+branch `main`, a required maintainer review and administrator bypass disabled.
+The solo maintainer may approve their own dispatch. Review the commit, any
+workflow or signing changes and all check results before approval. Any job
+that can enter this environment could read its secrets. Reject unexpected
+deployment requests. Keep these values out of repository-wide secrets.
+
+| Environment setting | Purpose |
+| --- | --- |
+| Secret `GPG_SIGNING_KEY` | Armored export containing only the protected RSA signing subkey and a primary stub |
+| Secret `GPG_PASSPHRASE` | Dedicated passphrase for that CI copy |
+| Variable `GPG_PRIMARY_FINGERPRINT` | Full uppercase primary fingerprint, no spaces |
+| Variable `GPG_SIGNING_FINGERPRINT` | Full uppercase signing subkey fingerprint, no spaces |
+
+Verify the public fingerprints against independent records. Never upload a
+full secret key backup or its passphrase. Use a separate GPG home when
+reprotecting a CI copy. Check for one unavailable primary (`sec#`) and one
+available signing subkey (`ssb`). Follow the
+[GnuPG export documentation](https://www.gnupg.org/documentation/manuals/gnupg/Operational-GPG-Commands.html)
+and test a restore before relying on the backup. Keep the primary available
+separately for renewal. Rotate the environment secrets and update the
+registered public key when replacing a signing subkey.
+
+### Rehearse without publishing
+
+On Linux amd64 use the build tools above plus GnuPG, OpenSSL and OpenTofu
+1.13.14. Use a clean disposable checkout. No personal key, environment
+secrets, GitHub write token or cluster access is needed.
+
+```zsh
+version=0.1.0-beta.2
+GOMAXPROCS=3 bash scripts/package.sh "$version" &&
+  bash scripts/test-package.sh "$version" linux_amd64 tofu &&
+  bash scripts/test-release.sh "$version"
+```
+
+The last command makes a disposable key, rejects a full private key,
+wrong signer and tampered metadata, and verifies a detached signature.
+The temporary signature is discarded. Pull requests and manual dispatches
+with the publish checkbox cleared run this rehearsal and test native macOS packages.
+They never request the release environment or create a tag.
+
 ## Maintainer procedure
 
-1. Merge the reviewed change. Wait for provider, Windows mount, security and CodeQL jobs
-   on main to succeed. Confirm the intended commit and review its changes.
-2. Under Actions, choose **Prerelease**, select **Run workflow** on **main**
-   and enter a new version without the leading v. Supported suffixes are
-   `alpha.N`, `beta.N` and `rc.N` with a positive integer N.
-3. The publish job checks main again, signs the checksums with GitHub OIDC
-   and Cosign, verifies the signature and publishes a GitHub prerelease.
-   The workflow identity and signing event are public. No personal key or
-   Registry credentials are needed.
-4. Verify a downloaded archive using the steps above. If publication fails,
-   inspect the workflow, tag and any draft release before retrying. Never
-   overwrite a published tag. Use a new version for corrections.
-5. After verification, update the installation and verification examples in
-   [Getting started](getting-started.md) and this guide together. Pin the
-   same published version in the local packaging example.
+1. Merge the reviewed change and verify the intended main commit. Wait for
+   provider, Windows mount, security and both CodeQL analysis checks to pass.
+2. Under Actions → Prerelease → Run workflow, choose **main**, enter a fresh
+   version without the leading v and enable the publish checkbox only when ready.
+   Supported suffixes are `alpha.N`, `beta.N` and `rc.N` with positive N.
+3. Inspect the run and approve the pending `release` deployment. The job checks
+   main, tag availability and build contents again. It verifies the subkey
+   signature with a separate public keyring, adds a public GitHub OIDC
+   Sigstore signature and creates a GitHub prerelease. A failure requires
+   inspection of the workflow, tag and draft releases before retrying.
+4. Download all ten assets into a clean directory. For new releases, follow
+   the Cosign check above using the intended version and reviewed commit.
+   Also verify the GPG signature with a keyring containing the independently
+   authenticated publisher key and check all seven hashes. For example, in
+   the download directory with `version` set to the published version:
 
-Pull requests exercise packaging only. They cannot run the publish job.
-The workflow does not upload to the Terraform Registry or create a stable release.
+```zsh
+sums="terraform-provider-taloshv_${version}_SHA256SUMS"
+gpg --verify "$sums.sig" "$sums" && sha256sum -c "$sums"
+```
+
+5. For initial registration, sign in to the [Terraform Registry](https://registry.terraform.io/)
+   with GitHub. Add the armored **public** key including its signing subkey
+   under User Settings → Signing Keys for the personal namespace. Choose
+   Publish → Provider and select the repository. Inspect version ingestion.
+   The initial registration enables a GitHub release webhook for later releases.
+6. In a new directory with no mirror, overrides or lock file, use the
+   [provider example](index.md) pinned to the registered version. Run
+   `terraform init -backend=false` and `terraform validate`. Confirm the
+   expected signer and provider source. No apply is required. A successful
+   local signature test alone cannot confirm Registry acceptance.
+7. After verification, update the examples in [Getting started](getting-started.md)
+   and this guide together. Keep OpenTofu mirror instructions until that
+   registry is independently verified.
+
+Registry registration and a stable release are separate decisions.
