@@ -14,7 +14,7 @@ commit on main. Run in a fresh directory. The example uses Linux amd64.
 (
   set -eu
   repo=dannysheehan/terraform-provider-taloshv
-  version=0.1.0-alpha.3
+  version=0.1.0-alpha.4
   prefix=terraform-provider-taloshv_${version}
   archive=${prefix}_linux_amd64.zip
   sums=${prefix}_SHA256SUMS
@@ -39,7 +39,7 @@ On Linux amd64 use Go 1.27.5, GoReleaser 2.20.7, Terraform 1.16.2, Bash,
 unzip, jq, shasum and GNU coreutils. Start from a clean checkout without cluster credentials.
 
 ```zsh
-GOMAXPROCS=3 bash scripts/package.sh 0.1.0-alpha.3
+GOMAXPROCS=3 bash scripts/package.sh 0.1.0-alpha.4
 ```
 
 This replaces only the generated `dist/packages/` directory. GoReleaser

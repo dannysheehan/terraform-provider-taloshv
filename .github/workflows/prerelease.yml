@@ -119,7 +119,7 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
           gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs" |
             jq -e '[.check_runs[] | select(.app.slug == "github-actions" and .conclusion == "success") | .name] |
-              contains(["Provider checks", "Security checks", "Analyze (actions)", "Analyze (go)"])'
+              contains(["Provider checks", "Windows mount tests", "Security checks", "Analyze (actions)", "Analyze (go)"])'
           gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$VERSION" |
             jq -e --arg tag "refs/tags/v$VERSION" 'all(.[]; .ref != $tag)'
       - name: Sign and verify the checksum manifest

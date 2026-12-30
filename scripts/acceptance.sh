@@ -31,6 +31,8 @@ step() {
       [.resource_changes[] | select(.mode == "managed")] as $r |
       ($r | length == 1) and $r[0].address == $target and
       ($r[0].change | .actions == [$action] and
+        ($action != "create" or
+          ((.after.host_fingerprint | test("^[a-f0-9]{64}$")) and .after_sensitive.host_fingerprint == true)) and
         (.before == null or .before.name == $name) and (.after == null or .after.name == $name))' >/dev/null
   echo "$label preview verified for $name ($action)"
   if [[ $phase == preview ]]; then return; fi

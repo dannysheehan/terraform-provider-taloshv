@@ -43,22 +43,27 @@ type seed struct {
 	Key      string       `tfsdk:"ssh_public_key"`
 }
 
+func hostFingerprint(id string) types.String {
+	return types.StringValue(fmt.Sprintf("%x", sha256.Sum256([]byte("taloshv-host/"+id))))
+}
+
 type vm struct {
-	Data     []dataDisk   `tfsdk:"data_disks"`
-	NICs     []extraNIC   `tfsdk:"additional_network_interfaces"`
-	IP       types.String `tfsdk:"ipv4_address"`
-	Node     string       `tfsdk:"node"`
-	Hostname string       `tfsdk:"expected_hostname"`
-	Name     string       `tfsdk:"name"`
-	CPUs     int64        `tfsdk:"num_cpus"`
-	Memory   int64        `tfsdk:"memory_mib"`
-	Disk     disk         `tfsdk:"disk"`
-	Network  nic          `tfsdk:"network_interface"`
-	Init     seed         `tfsdk:"initialization"`
-	ID       types.String `tfsdk:"id"`
-	Desired  string       `tfsdk:"power_state"`
-	Power    types.String `tfsdk:"observed_power_state"`
-	Stage    types.String `tfsdk:"stage"`
+	HostFingerprint types.String `tfsdk:"host_fingerprint"`
+	Data            []dataDisk   `tfsdk:"data_disks"`
+	NICs            []extraNIC   `tfsdk:"additional_network_interfaces"`
+	IP              types.String `tfsdk:"ipv4_address"`
+	Node            string       `tfsdk:"node"`
+	Hostname        string       `tfsdk:"expected_hostname"`
+	Name            string       `tfsdk:"name"`
+	CPUs            int64        `tfsdk:"num_cpus"`
+	Memory          int64        `tfsdk:"memory_mib"`
+	Disk            disk         `tfsdk:"disk"`
+	Network         nic          `tfsdk:"network_interface"`
+	Init            seed         `tfsdk:"initialization"`
+	ID              types.String `tfsdk:"id"`
+	Desired         string       `tfsdk:"power_state"`
+	Power           types.String `tfsdk:"observed_power_state"`
+	Stage           types.String `tfsdk:"stage"`
 }
 
 var (

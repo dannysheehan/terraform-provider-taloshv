@@ -45,6 +45,19 @@ plan when all inputs are known. Apply repeats the preflight with the real
 guest generation. Terraform readiness means a running, ready domain.
 Guest networking, cloud-init completion and SSH may take longer.
 
+### Host identity in development builds
+
+After alpha.4, create plans require known values for `node`, `expected_hostname`
+and `name`, even if another input such as the guest key is deferred. The
+provider records a sensitive `host_fingerprint` derived from the Talos system
+UUID. Apply rejects a missing or different fingerprint. Verify the host before
+replanning. Protect saved plans and state because masking does not encrypt them.
+
+When upgrading from alpha.4, discard old plans and run a normal plan with
+refresh enabled. Existing owned guests acquire the fingerprint on refresh
+without replacement. The fingerprint cannot distinguish cloned systems that
+share a UUID. Continue to coordinate all writers.
+
 ## Guest login and IPv4 discovery
 
 The [example](../../examples/virtual-machine/main.tf) keeps the original
@@ -158,7 +171,7 @@ The table lists required arguments. Power changes and offline CPU and memory cha
 | `initialization.ssh_public_key` | One Ed25519 public key without comment or options |
 | `power_state` | First create with `running`. Change to `stopped` for graceful stop and back to `running` for start. |
 
-Computed attributes are `id`, `stage`, `observed_power_state` and `ipv4_address`. A runtime
+Other computed attributes are `id`, `stage`, `observed_power_state` and `ipv4_address`. A runtime
 override can differ from the persistent setting until host reboot. Refresh
 reports the observation. A no-change plan does not clear an operator's
 temporary override. A create or start can clear a stale stop override after
@@ -173,6 +186,14 @@ capped at 1 GiB. Reclaim is an estimate. Disk capacity includes 1 GiB of
 free space beyond the new allocation. Use a dedicated pool with a verified
 mount. Image upload, image virtual-size inspection and permanent deletion
 are outside this resource.
+
+Development builds after alpha.4 also check budgets and every managed disk
+when making a temporary start persistent. The guest counts once towards the
+configured memory budget. Only the reserve needs to be available in addition
+to RAM already used by the running guest. The pool must resolve to a ready
+volume with one matching writable mount. If the mount is missing or another
+mount covers the pool, inspect Talos volume and mount status before retrying.
+Free space on a parent filesystem cannot satisfy this check.
 
 ## Import and recovery
 

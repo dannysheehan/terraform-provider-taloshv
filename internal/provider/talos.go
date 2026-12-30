@@ -20,6 +20,7 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/client"
 	"github.com/siderolabs/talos/pkg/machinery/config/config"
 	hv "github.com/siderolabs/talos/pkg/machinery/config/types/hypervisor"
+	"github.com/siderolabs/talos/pkg/machinery/resources/block"
 	cfg "github.com/siderolabs/talos/pkg/machinery/resources/config"
 	"github.com/siderolabs/talos/pkg/machinery/resources/hardware"
 	"github.com/siderolabs/talos/pkg/machinery/resources/hypervisor"
@@ -223,17 +224,21 @@ func (a api) start(ctx context.Context, name string) error {
 	return nil
 }
 
-func (a api) preflight(ctx context.Context, v vm, docs []config.Document, restart bool) error {
+func (a api) preflight(ctx context.Context, v vm, docs []config.Document, mode admission) error {
 	total, e := commitments(v, docs)
 	if e != nil {
 		return e
+	}
+	request := v.Memory
+	if mode == persistRunning {
+		request = 0
 	}
 	mem, e := a.file(ctx, "/proc/meminfo")
 	if e != nil {
 		return e
 	}
 	available, e := counter(mem, "MemAvailable:")
-	if e != nil || available < (v.Memory+512)*1024 {
+	if e != nil || available < (request+512)*1024 {
 		return errors.New("insufficient available host RAM")
 	}
 	var values []string
@@ -244,7 +249,7 @@ func (a api) preflight(ctx context.Context, v vm, docs []config.Document, restar
 		}
 		values = append(values, raw)
 	}
-	if e = checkRAM(v.Memory*mib, total, values[0], values[1], values[2]); e != nil {
+	if e = checkRAM(request*mib, total, values[0], values[1], values[2]); e != nil {
 		return e
 	}
 	d := v.Disk
@@ -252,56 +257,43 @@ func (a api) preflight(ctx context.Context, v vm, docs []config.Document, restar
 	if e != nil || pool.TypedSpec().Phase.String() != "ready" {
 		return errors.New("storage pool unavailable")
 	}
+	id := pool.TypedSpec().VolumeID
+	if id == "" {
+		return errMount
+	}
+	volume, e := safe.StateGetByID[*block.VolumeStatus](ctx, a.c.State(), id)
+	if e != nil {
+		return errMount
+	}
+	mount, e := safe.StateGetByID[*block.MountStatus](ctx, a.c.State(), id)
+	if e != nil {
+		return errMount
+	}
 	mounts, e := a.c.Mounts(ctx)
 	if e != nil || len(mounts.GetMessages()) != 1 {
 		return errors.New("cannot verify storage mounts")
 	}
-	var mount string
-	var space uint64
-	for _, m := range mounts.Messages[0].Stats {
-		dir := filepath.Clean(m.MountedOn)
-		if dir != "/" && filepath.IsAbs(dir) && len(dir) > len(mount) && strings.HasPrefix(pool.TypedSpec().TargetPath+"/", dir+"/") {
-			mount = dir
-			space = m.Available
-		}
+	space, e := poolSpace(pool.TypedSpec(), volume.TypedSpec(), mount.TypedSpec(), mounts.Messages[0].Stats)
+	if e != nil {
+		return e
 	}
 	allocation, err := v.diskAllocation()
 	if err != nil || allocation < 1 || allocation > 1<<20 {
 		return errors.New("invalid disk allocation")
 	}
 	required := (uint64(allocation) + 1) * gib
-	if restart {
+	if mode != provision {
 		required = gib
 	}
-	if mount == "" || space < required {
+	if space < required {
 		return errors.New("cannot verify dedicated pool mount with requested disk space plus 1 GiB")
 	}
 	files, e := a.c.StoragePoolService().List(ctx, &machine.StoragePoolServiceListRequest{PoolId: d.Pool})
 	if e != nil {
 		return errors.New("cannot inspect retained files")
 	}
-	expected := v.volumes()
-	for {
-		f, e := files.Recv()
-		if errors.Is(e, io.EOF) {
-			break
-		}
-		if e != nil {
-			return errors.New("incomplete pool inventory")
-		}
-		if restart && expected[f.Name] {
-			delete(expected, f.Name)
-			continue
-		}
-		if strings.HasPrefix(f.Name, v.Name+"__") {
-			return errors.New("retained disk collision. Choose another name or inspect the pool")
-		}
-	}
-	if restart {
-		if len(expected) != 0 {
-			return errors.New("all managed volumes must exist before start or resize")
-		}
-		return nil
+	if e = checkVolumes(v, mode, files.Recv); e != nil || mode != provision {
+		return e
 	}
 	list, e := a.c.ContentLibraryService().List(ctx, &machine.ContentLibraryServiceListRequest{LibraryId: d.Library})
 	if e != nil {
@@ -358,4 +350,28 @@ func lock(ctx context.Context) (func(), error) {
 		case <-time.After(250 * time.Millisecond):
 		}
 	}
+}
+
+func checkVolumes(v vm, mode admission, recv func() (*machine.StoragePoolServiceListResponse, error)) error {
+	expected := v.volumes()
+	for {
+		f, e := recv()
+		if errors.Is(e, io.EOF) {
+			break
+		}
+		if e != nil || f == nil {
+			return errors.New("incomplete pool inventory")
+		}
+		if mode != provision && expected[f.Name] {
+			delete(expected, f.Name)
+			continue
+		}
+		if strings.HasPrefix(f.Name, v.Name+"__") {
+			return errors.New("retained disk collision. Choose another name or inspect the pool")
+		}
+	}
+	if mode != provision && len(expected) != 0 {
+		return errors.New("all managed volumes must exist before start or resize")
+	}
+	return nil
 }

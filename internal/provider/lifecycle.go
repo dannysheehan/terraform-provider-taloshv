@@ -14,9 +14,17 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/textdiff"
 )
 
+type admission uint8
+
+const (
+	provision admission = iota
+	existingVolume
+	persistRunning
+)
+
 type backend interface {
 	snapshot(context.Context, vm) (snapshot, error)
-	preflight(context.Context, vm, []config.Document, bool) error
+	preflight(context.Context, vm, []config.Document, admission) error
 	start(context.Context, string) error
 	apply(context.Context, []byte, string) error
 	stop(context.Context, string) error
@@ -41,6 +49,7 @@ func refresh(ctx context.Context, b backend, v *vm, importing bool) error {
 	if s.power == "" {
 		return errors.New("definition present but runtime status unavailable. Retry refresh")
 	}
+	v.HostFingerprint = hostFingerprint(s.hostID)
 	v.IP = guestIPv4(s.power, s.addresses)
 	v.Power = types.StringValue(s.power)
 	v.Stage = types.StringValue(s.stage)
@@ -70,8 +79,12 @@ func next(ctx context.Context, b backend, s snapshot, v vm, remove bool, old *vm
 		if resized(*old, v) && s.power != "stopped" {
 			return nil, errors.New("resize requires a stopped guest")
 		}
-		if resized(*old, v) || (v.Desired == "running" && s.power == "stopped") {
-			if e = b.preflight(ctx, v, docs, true); e != nil {
+		if resized(*old, v) || v.Desired == "running" {
+			mode := existingVolume
+			if v.Desired == "running" && s.power == "running" {
+				mode = persistRunning
+			}
+			if e = b.preflight(ctx, v, docs, mode); e != nil {
 				return nil, e
 			}
 		}
@@ -95,7 +108,7 @@ func next(ctx context.Context, b backend, s snapshot, v vm, remove bool, old *vm
 			return nil, e
 		}
 		docs = append(docs, m)
-		if e = b.preflight(ctx, v, docs, false); e != nil {
+		if e = b.preflight(ctx, v, docs, provision); e != nil {
 			return nil, e
 		}
 	}
@@ -147,6 +160,18 @@ func transition(ctx context.Context, b backend, v *vm, old *vm, remove, planOnly
 	s, e := b.snapshot(ctx, *v)
 	if e != nil {
 		return e
+	}
+	if old == nil && !remove {
+		if s.hostID == "" {
+			return errOwnership
+		}
+		observed := hostFingerprint(s.hostID)
+		if planOnly && (v.HostFingerprint.IsUnknown() || v.HostFingerprint.IsNull()) {
+			v.HostFingerprint = observed
+		}
+		if !observed.Equal(v.HostFingerprint) {
+			return errors.New("create plan lacks a matching host identity. Verify the target and replan")
+		}
 	}
 	data, e := next(ctx, b, s, *v, remove, old)
 	if e != nil {
