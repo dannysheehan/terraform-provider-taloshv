@@ -5,6 +5,9 @@ One native Talos VM with a UEFI boot disk named `root`, a primary interface name
 Start with a disposable guest. Read the [single-writer requirement](../../SECURITY.md)
 before planning. This resource uses the privileged Talos Go client.
 
+See the [OpenTofu and Terraform walkthrough](../getting-started.md) for installation
+from a signed prerelease and [recovery guidance](../recovery.md) for interrupted writes.
+
 ## First run
 
 Follow the [local build instructions](../../README.md) in a fresh shell.
@@ -98,8 +101,7 @@ failures. The provider never runs the script on the Terraform workstation.
 
 The `disk` argument still defines the boot disk and `network_interface`
 defines the primary interface. These optional inputs work with the
-[VM example](../../examples/virtual-machine/main.tf) on the development branch
-after v0.1.0-alpha.2.
+[VM example](../../examples/virtual-machine/main.tf) from version 0.1.0-alpha.3 onward.
 
 ```hcl
 data_disks = [

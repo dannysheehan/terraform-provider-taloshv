@@ -16,6 +16,10 @@ variable "digest" { type = string }
 variable "link" { type = string }
 variable "public_key" { type = string }
 
+variable "disk_size_gib" {
+  type    = number
+  default = 8
+}
 variable "num_cpus" {
   type    = number
   default = 1
@@ -49,7 +53,7 @@ resource "taloshv_virtual_machine" "demo" {
 
   disk = {
     pool     = var.pool
-    size_gib = 8
+    size_gib = var.disk_size_gib
     library  = var.library
     image    = var.image
     digest   = var.digest

@@ -14,7 +14,7 @@ commit on main. Run in a fresh directory. The example uses Linux amd64.
 (
   set -eu
   repo=dannysheehan/terraform-provider-taloshv
-  version=0.1.0-alpha.1
+  version=0.1.0-alpha.3
   prefix=terraform-provider-taloshv_${version}
   archive=${prefix}_linux_amd64.zip
   sums=${prefix}_SHA256SUMS
@@ -39,7 +39,7 @@ On Linux amd64 use Go 1.27.5, GoReleaser 2.20.7, Terraform 1.16.2, Bash,
 unzip, jq, shasum and GNU coreutils. Start from a clean checkout without cluster credentials.
 
 ```zsh
-GOMAXPROCS=3 bash scripts/package.sh 0.1.0-alpha.1
+GOMAXPROCS=3 bash scripts/package.sh 0.1.0-alpha.3
 ```
 
 This replaces only the generated `dist/packages/` directory. GoReleaser
@@ -48,9 +48,10 @@ tests the versioned provider, checks six ZIPs and their SHA-256 hashes, and
 installs the Linux amd64 ZIP into a temporary Terraform filesystem mirror to
 validate both examples and inspect the resource and data source schemas.
 
-GitHub Actions runs the same checks on macOS 26 Intel and Apple Silicon
-using the Darwin ZIPs from the package job. Each runner checks the archive
-checksum, host architecture and Terraform platform. Both jobs must pass
+GitHub Actions checks both Terraform and checksum-pinned OpenTofu 1.13.14
+on Linux amd64 and macOS 26 Intel and Apple Silicon
+using the matching ZIPs from the package job. Each runner checks the archive
+checksum, host architecture and CLI platform. Both jobs must pass
 before publication. These tests do not connect to Talos or exercise live
 VM operations. Linux arm64 and both Windows builds are cross-compiled only.
 
