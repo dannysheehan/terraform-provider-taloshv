@@ -220,3 +220,11 @@ override stays isolated. Keep inventory output and state private.
 
 See [contributing](CONTRIBUTING.md), [security](SECURITY.md) and the
 [Apache 2.0 license](LICENSE).
+
+## AI-assisted development
+
+The maintainer used OpenAI Codex to help write and review provider code,
+develop and run tests, draft documentation, and build release automation.
+The maintainer decides which changes to merge and which versions to release.
+See [compatibility and test coverage](#compatibility-and-test-coverage) for
+what has been tested and where validation is still pending.
