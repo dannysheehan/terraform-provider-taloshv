@@ -67,7 +67,10 @@ func next(ctx context.Context, b backend, s snapshot, v vm, remove bool, old *vm
 		if !found {
 			return nil, errOwnership
 		}
-		if v.Desired == "running" && s.power == "stopped" {
+		if resized(*old, v) && s.power != "stopped" {
+			return nil, errors.New("resize requires a stopped guest")
+		}
+		if resized(*old, v) || (v.Desired == "running" && s.power == "stopped") {
 			if e = b.preflight(ctx, v, docs, true); e != nil {
 				return nil, e
 			}
@@ -139,7 +142,7 @@ func change(ctx context.Context, b backend, v *vm, remove, planOnly bool) error 
 
 func transition(ctx context.Context, b backend, v *vm, old *vm, remove, planOnly bool) error {
 	if old != nil && !powerEdit(*old, *v) {
-		return errors.New("only a power state change is supported")
+		return errors.New("only power changes and separate offline CPU or memory changes are supported")
 	}
 	s, e := b.snapshot(ctx, *v)
 	if e != nil {
@@ -158,6 +161,9 @@ func transition(ctx context.Context, b backend, v *vm, old *vm, remove, planOnly
 	}
 	if !same(s, cur) {
 		return errors.New("host changed during preview. Replan")
+	}
+	if old != nil && resized(*old, *v) && cur.power != "stopped" {
+		return errors.New("power changed before resize")
 	}
 	if remove || v.Desired == "stopped" {
 		if cur.stage != "ready" || (cur.power != "running" && cur.power != "stopped") {
@@ -244,6 +250,12 @@ func transition(ctx context.Context, b backend, v *vm, old *vm, remove, planOnly
 }
 
 func powerEdit(old, next vm) bool {
+	if resized(old, next) {
+		if old.Desired != "stopped" || next.Desired != "stopped" || old.Power.ValueString() != "stopped" {
+			return false
+		}
+		next.CPUs, next.Memory = old.CPUs, old.Memory
+	}
 	next.Power, next.Stage = old.Power, old.Stage
 	next.Desired = old.Desired
 	next.IP = old.IP

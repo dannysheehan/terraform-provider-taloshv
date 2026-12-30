@@ -265,10 +265,11 @@ func (a api) preflight(ctx context.Context, v vm, docs []config.Document, restar
 			space = m.Available
 		}
 	}
-	if d.Size < 1 || d.Size > 1<<20 {
-		return errors.New("invalid disk size")
+	allocation, err := v.diskAllocation()
+	if err != nil || allocation < 1 || allocation > 1<<20 {
+		return errors.New("invalid disk allocation")
 	}
-	required := (uint64(d.Size) + 1) * gib
+	required := (uint64(allocation) + 1) * gib
 	if restart {
 		required = gib
 	}
@@ -279,7 +280,7 @@ func (a api) preflight(ctx context.Context, v vm, docs []config.Document, restar
 	if e != nil {
 		return errors.New("cannot inspect retained files")
 	}
-	hasRoot := false
+	expected := v.volumes()
 	for {
 		f, e := files.Recv()
 		if errors.Is(e, io.EOF) {
@@ -288,8 +289,8 @@ func (a api) preflight(ctx context.Context, v vm, docs []config.Document, restar
 		if e != nil {
 			return errors.New("incomplete pool inventory")
 		}
-		if restart && f.Name == v.Name+"__root.img" {
-			hasRoot = true
+		if restart && expected[f.Name] {
+			delete(expected, f.Name)
 			continue
 		}
 		if strings.HasPrefix(f.Name, v.Name+"__") {
@@ -297,8 +298,8 @@ func (a api) preflight(ctx context.Context, v vm, docs []config.Document, restar
 		}
 	}
 	if restart {
-		if !hasRoot {
-			return errors.New("cannot start without an existing root disk")
+		if len(expected) != 0 {
+			return errors.New("all managed volumes must exist before start or resize")
 		}
 		return nil
 	}

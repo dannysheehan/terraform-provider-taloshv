@@ -44,6 +44,8 @@ type seed struct {
 }
 
 type vm struct {
+	Data     []dataDisk   `tfsdk:"data_disks"`
+	NICs     []extraNIC   `tfsdk:"additional_network_interfaces"`
 	IP       types.String `tfsdk:"ipv4_address"`
 	Node     string       `tfsdk:"node"`
 	Hostname string       `tfsdk:"expected_hostname"`
@@ -97,6 +99,9 @@ func (v vm) validate() error {
 	k, _, _, _, e := ssh.ParseAuthorizedKey([]byte(v.Init.Key))
 	if e != nil || k.Type() != ssh.KeyAlgoED25519 || strings.TrimSpace(string(ssh.MarshalAuthorizedKey(k))) != v.Init.Key {
 		return errors.New("provide one canonical Ed25519 public key without options or comment")
+	}
+	if err := v.validateHardware(); err != nil {
+		return err
 	}
 	return v.Init.validate()
 }
@@ -153,6 +158,9 @@ guest:
 	if !ok {
 		return nil, errOwnership
 	}
+	if err := v.addDevices(m); err != nil {
+		return nil, err
+	}
 	return m, nil
 }
 
@@ -184,7 +192,7 @@ func (v vm) matches(m *hv.VirtualMachineConfigV1Alpha1, hostID string) bool {
 // Only recover a provider-created VM with the original ID. Compare the entire
 // reconstructed document before allowing any field into Terraform state.
 func (v *vm) recover(m *hv.VirtualMachineConfigV1Alpha1, hostID string) error {
-	if m == nil || len(m.Disks()) != 1 || len(m.Networking().Interfaces()) != 1 {
+	if m == nil || len(m.Disks()) == 0 || len(m.Networking().Interfaces()) == 0 {
 		return errOwnership
 	}
 	d := m.Disks()[0]
@@ -208,6 +216,9 @@ func (v *vm) recover(m *hv.VirtualMachineConfigV1Alpha1, hostID string) error {
 	}
 	candidate.Init = init
 	candidate.Disk = disk{Pool: d.Pool(), Size: int64(diskGiB), Library: img.Library(), Image: img.File(), Digest: img.Digest()}
+	if err := candidate.recoverDevices(m); err != nil {
+		return err
+	}
 	candidate.Network.Link = m.Networking().Interfaces()[0].Link()
 	candidate.CPUs = int64(m.CPU().Count())
 	candidate.Memory = int64(memoryMiB)

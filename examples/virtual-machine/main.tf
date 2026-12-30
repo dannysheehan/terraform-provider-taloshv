@@ -16,13 +16,36 @@ variable "digest" { type = string }
 variable "link" { type = string }
 variable "public_key" { type = string }
 
+variable "num_cpus" {
+  type    = number
+  default = 1
+}
+variable "memory_mib" {
+  type    = number
+  default = 768
+}
+variable "power_state" {
+  type    = string
+  default = "running"
+}
+variable "data_disks" {
+  type    = list(object({ name = string, size_gib = number }))
+  default = null
+}
+variable "additional_network_interfaces" {
+  type    = list(object({ name = string, link = string }))
+  default = null
+}
+
 resource "taloshv_virtual_machine" "demo" {
-  node              = var.node
-  expected_hostname = var.expected_hostname
-  name              = var.name
-  num_cpus          = 1
-  memory_mib        = 768
-  power_state       = "running"
+  node                          = var.node
+  expected_hostname             = var.expected_hostname
+  name                          = var.name
+  num_cpus                      = var.num_cpus
+  memory_mib                    = var.memory_mib
+  power_state                   = var.power_state
+  data_disks                    = var.data_disks
+  additional_network_interfaces = var.additional_network_interfaces
 
   disk = {
     pool     = var.pool
