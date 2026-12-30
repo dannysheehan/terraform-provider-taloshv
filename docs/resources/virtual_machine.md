@@ -75,7 +75,7 @@ and their state.
 
 With alpha.5, concurrent previews on one node can fail with an RPC error.
 Use `terraform plan -parallelism=1` or `tofu plan -parallelism=1` for that
-release. Later builds with preview locking serialize configuration sessions
+release. Starting with alpha.6, the provider serializes configuration sessions
 that share one local cache. Serial planning still checks one guest at a time.
 Follow the [single-writer rules](../../SECURITY.md) across clients.
 

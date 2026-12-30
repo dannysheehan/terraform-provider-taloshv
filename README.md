@@ -6,7 +6,12 @@ Manage native Talos Hypervisor guests and inspect storage pools and content libr
 through Terraform or OpenTofu. This independent community project is unaffiliated with
 Sidero Labs and HashiCorp.
 
-**Experimental.** Start with the read-only [host data source](docs/data-sources/host.md).
+**[Beta 1](https://github.com/dannysheehan/terraform-provider-taloshv/releases/tag/v0.1.0-beta.1).**
+Terraform and OpenTofu package tests cover Linux amd64 and macOS on Intel
+and Apple Silicon. Windows and Linux arm64 packages remain experimental
+pending native CLI tests.
+
+Start with the read-only [host data source](docs/data-sources/host.md).
 The [virtual machine resource](docs/resources/virtual_machine.md) creates,
 imports, gracefully stops, starts and retires UEFI guests. Retirement
 keeps all disks. Version 0.1.0-alpha.2 adds [guest initialization](docs/resources/virtual_machine.md#guest-login-and-ipv4-discovery)
