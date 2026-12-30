@@ -19,12 +19,16 @@ and configuration contents again before applying. It also verifies the resulting
 configuration. No machine configuration is saved in provider state.
 
 **A race remains between the final check and the write.** The API has no
-compare-and-swap field. The local writer lock coordinates provider processes
-sharing one user cache directory. Other accounts, automation, Vagrant, Omni,
+compare-and-swap field. The local lock coordinates provider processes
+sharing one user cache directory. Builds after alpha.5 take that same lock
+for configuration previews, including across different nodes. A preview
+requires a writable user cache and does not require write opt-in. Each
+write holds the lock through its own preview and verification. Inventory
+and refresh reads remain independent. Other accounts, automation, Vagrant, Omni,
 talosctl, other Terraform states and full host applies may bypass that lock.
 Use one coordinated writer and ensure subsequent host applies preserve VM,
 storage and network documents. Do not enable writes where those conditions
-cannot be met. After a crash, check for active writers before clearing a stale
+cannot be met. After a crash, check for active previews and writers before clearing a stale
 `terraform-provider-taloshv/writer.lock` directory under the user cache.
 
 VM ownership checks detect accidental replacement. They cannot protect

@@ -51,7 +51,15 @@ func (*virtualMachine) Schema(_ context.Context, _ resource.SchemaRequest, r *re
 	}}
 }
 
-func session(ctx context.Context, v vm, write bool, run func(context.Context, backend) error) error {
+type sessionMode uint8
+
+const (
+	observe sessionMode = iota
+	planConfig
+	writeConfig
+)
+
+func session(ctx context.Context, v vm, mode sessionMode, run func(context.Context, backend) error) error {
 	if e := v.target(); e != nil {
 		return e
 	}
@@ -61,8 +69,8 @@ func session(ctx context.Context, v vm, write bool, run func(context.Context, ba
 	}
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
-	if write {
-		unlock, e := lock(ctx)
+	if mode != observe {
+		unlock, e := lock(ctx, mode)
 		if e != nil {
 			return e
 		}
@@ -104,7 +112,7 @@ func (*virtualMachine) ModifyPlan(ctx context.Context, req resource.ModifyPlanRe
 					}
 					*field = value.ValueString()
 				}
-				err := session(ctx, v, false, func(ctx context.Context, b backend) error {
+				err := session(ctx, v, observe, func(ctx context.Context, b backend) error {
 					s, e := b.snapshot(ctx, v)
 					if e != nil {
 						return e
@@ -145,7 +153,7 @@ func (*virtualMachine) ModifyPlan(ctx context.Context, req resource.ModifyPlanRe
 			return
 		}
 		if v.Desired != old.Desired || resized(old, v) {
-			e := session(ctx, v, false, func(ctx context.Context, b backend) error { return transition(ctx, b, &v, &old, false, true) })
+			e := session(ctx, v, planConfig, func(ctx context.Context, b backend) error { return transition(ctx, b, &v, &old, false, true) })
 			if e != nil {
 				r.Diagnostics.AddError("VM update preflight failed", e.Error())
 			}
@@ -155,7 +163,7 @@ func (*virtualMachine) ModifyPlan(ctx context.Context, req resource.ModifyPlanRe
 	if !remove {
 		v.ID = types.StringValue(v.prefix() + strings.Repeat("0", 32))
 	}
-	err := session(ctx, v, false, func(ctx context.Context, b backend) error { return change(ctx, b, &v, remove, true) })
+	err := session(ctx, v, planConfig, func(ctx context.Context, b backend) error { return change(ctx, b, &v, remove, true) })
 	if err != nil {
 		r.Diagnostics.AddError("VM preflight failed", err.Error())
 		return
@@ -174,7 +182,7 @@ func (*virtualMachine) Create(ctx context.Context, req resource.CreateRequest, r
 	var token [16]byte
 	rand.Read(token[:])
 	v.ID = types.StringValue(v.prefix() + hex.EncodeToString(token[:]))
-	err := session(ctx, v, true, func(ctx context.Context, b backend) error { return change(ctx, b, &v, false, false) })
+	err := session(ctx, v, writeConfig, func(ctx context.Context, b backend) error { return change(ctx, b, &v, false, false) })
 	if err != nil {
 		r.Diagnostics.AddError("VM creation incomplete", err.Error()+". If the definition was persisted, recover with import ID "+v.ID.ValueString())
 		return
@@ -188,7 +196,7 @@ func (*virtualMachine) Read(ctx context.Context, req resource.ReadRequest, r *re
 	if r.Diagnostics.HasError() {
 		return
 	}
-	e := session(ctx, v, false, func(ctx context.Context, b backend) error { return refresh(ctx, b, &v, false) })
+	e := session(ctx, v, observe, func(ctx context.Context, b backend) error { return refresh(ctx, b, &v, false) })
 	if e != nil {
 		r.Diagnostics.AddError("Cannot verify managed VM", e.Error())
 		return
@@ -205,7 +213,7 @@ func (*virtualMachine) Update(ctx context.Context, req resource.UpdateRequest, r
 	}
 	v.ID = old.ID
 	v.HostFingerprint = old.HostFingerprint
-	e := session(ctx, v, true, func(ctx context.Context, b backend) error { return transition(ctx, b, &v, &old, false, false) })
+	e := session(ctx, v, writeConfig, func(ctx context.Context, b backend) error { return transition(ctx, b, &v, &old, false, false) })
 	if e != nil {
 		r.Diagnostics.AddError("VM update incomplete", e.Error())
 		return
@@ -219,7 +227,7 @@ func (*virtualMachine) Delete(ctx context.Context, req resource.DeleteRequest, r
 	if r.Diagnostics.HasError() {
 		return
 	}
-	e := session(ctx, v, true, func(ctx context.Context, b backend) error { return change(ctx, b, &v, true, false) })
+	e := session(ctx, v, writeConfig, func(ctx context.Context, b backend) error { return change(ctx, b, &v, true, false) })
 	if e != nil {
 		r.Diagnostics.AddError("Retirement incomplete", e.Error())
 		return
@@ -234,7 +242,7 @@ func (*virtualMachine) ImportState(ctx context.Context, req resource.ImportState
 		return
 	}
 	v := vm{Node: fields[0], Hostname: fields[1], Name: fields[2], ID: types.StringValue(req.ID)}
-	e := session(ctx, v, false, func(ctx context.Context, b backend) error { return refresh(ctx, b, &v, true) })
+	e := session(ctx, v, observe, func(ctx context.Context, b backend) error { return refresh(ctx, b, &v, true) })
 	if e != nil {
 		r.Diagnostics.AddError("Cannot import VM", e.Error())
 		return

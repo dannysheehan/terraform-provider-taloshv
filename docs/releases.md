@@ -14,7 +14,7 @@ commit on main. Run in a fresh directory. The example uses Linux amd64.
 (
   set -eu
   repo=dannysheehan/terraform-provider-taloshv
-  version=0.1.0-alpha.4
+  version=0.1.0-alpha.5
   prefix=terraform-provider-taloshv_${version}
   archive=${prefix}_linux_amd64.zip
   sums=${prefix}_SHA256SUMS
@@ -39,7 +39,7 @@ On Linux amd64 use Go 1.27.5, GoReleaser 2.20.7, Terraform 1.16.2, Bash,
 unzip, jq, shasum and GNU coreutils. Start from a clean checkout without cluster credentials.
 
 ```zsh
-GOMAXPROCS=3 bash scripts/package.sh 0.1.0-alpha.4
+GOMAXPROCS=3 bash scripts/package.sh 0.1.0-alpha.5
 ```
 
 This replaces only the generated `dist/packages/` directory. GoReleaser
@@ -53,11 +53,12 @@ on Linux amd64 and macOS 26 Intel and Apple Silicon
 using the matching ZIPs from the package job. Each runner checks the archive
 checksum, host architecture and CLI platform. Both jobs must pass
 before publication. These tests do not connect to Talos or exercise live
-VM operations. Linux arm64 and both Windows builds are cross-compiled only.
+VM operations. A separate Windows job runs mount tests. Linux arm64 and
+both Windows packages still need native CLI installation tests.
 
 ## Maintainer procedure
 
-1. Merge the reviewed change. Wait for provider, security and CodeQL jobs
+1. Merge the reviewed change. Wait for provider, Windows mount, security and CodeQL jobs
    on main to succeed. Confirm the intended commit and review its changes.
 2. Under Actions, choose **Prerelease**, select **Run workflow** on **main**
    and enter a new version without the leading v. Supported suffixes are
@@ -69,6 +70,9 @@ VM operations. Linux arm64 and both Windows builds are cross-compiled only.
 4. Verify a downloaded archive using the steps above. If publication fails,
    inspect the workflow, tag and any draft release before retrying. Never
    overwrite a published tag. Use a new version for corrections.
+5. After verification, update the installation and verification examples in
+   [Getting started](getting-started.md) and this guide together. Pin the
+   same published version in the local packaging example.
 
 Pull requests exercise packaging only. They cannot run the publish job.
 The workflow does not upload to the Terraform Registry or create a stable release.

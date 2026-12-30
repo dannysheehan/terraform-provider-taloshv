@@ -26,6 +26,7 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/resources/hypervisor"
 	"github.com/siderolabs/talos/pkg/machinery/resources/network"
 	"github.com/siderolabs/talos/pkg/machinery/resources/storage"
+	"google.golang.org/grpc/status"
 )
 
 type snapshot struct {
@@ -99,8 +100,16 @@ func (a api) snapshot(ctx context.Context, v vm) (snapshot, error) {
 func (a api) apply(ctx context.Context, data []byte, diff string) error {
 	preview := diff != ""
 	r, e := a.c.ApplyConfiguration(ctx, &machine.ApplyConfigurationRequest{Data: data, Mode: machine.ApplyConfigurationRequest_NO_REBOOT, DryRun: preview})
-	if e != nil || len(r.GetMessages()) != 1 {
-		return fmt.Errorf("talos configuration request failed (dry run %t). Inspect the node before retrying", preview)
+	return checkConfigurationReply(r, e, diff)
+}
+
+func checkConfigurationReply(r *machine.ApplyConfigurationResponse, e error, diff string) error {
+	preview := diff != ""
+	if e != nil {
+		return fmt.Errorf("configuration RPC to Talos failed (dry run %t, code %s). Inspect the node before retrying", preview, status.Code(e))
+	}
+	if len(r.GetMessages()) != 1 || r.Messages[0] == nil {
+		return fmt.Errorf("expected one Talos configuration reply (dry run %t). Inspect the node before retrying", preview)
 	}
 	msg := r.Messages[0]
 	_, actual, found := strings.Cut(msg.ModeDetails, "Config diff:\n\n")
@@ -321,10 +330,14 @@ func (a api) preflight(ctx context.Context, v vm, docs []config.Document, mode a
 	return nil
 }
 
-// All local provider processes for this account share one writer directory.
+// Talos can reject concurrent ApplyConfiguration calls even for dry runs.
+// Take the shared lock once per session. A write includes its own preview.
 // A stale lock requires manual inspection after a crash.
-func lock(ctx context.Context) (func(), error) {
-	if os.Getenv("TALOSHV_EXCLUSIVE_WRITER") != "1" {
+func lock(ctx context.Context, mode sessionMode) (func(), error) {
+	if mode != planConfig && mode != writeConfig {
+		return nil, errors.New("unexpected configuration session")
+	}
+	if mode == writeConfig && os.Getenv("TALOSHV_EXCLUSIVE_WRITER") != "1" {
 		return nil, errors.New("coordinate all host configuration writers, then set TALOSHV_EXCLUSIVE_WRITER=1 for this run")
 	}
 	dir, e := os.UserCacheDir()
@@ -337,6 +350,9 @@ func lock(ctx context.Context) (func(), error) {
 	}
 	path := filepath.Join(dir, "writer.lock")
 	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		e = os.Mkdir(path, 0700)
 		if e == nil {
 			return func() { _ = os.Remove(path) }, nil
@@ -346,7 +362,7 @@ func lock(ctx context.Context) (func(), error) {
 		}
 		select {
 		case <-ctx.Done():
-			return nil, errors.New("writer lock busy. Verify ongoing operations before inspecting the cache lock")
+			return nil, fmt.Errorf("configuration lock busy. Check for ongoing previews and writes before inspecting the cache lock: %w", ctx.Err())
 		case <-time.After(250 * time.Millisecond):
 		}
 	}

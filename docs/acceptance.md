@@ -64,7 +64,7 @@ in the selected pool before deciding whether to reclaim them separately.
 
 ## Upgrade and admission checks
 
-The development script checks that the saved create plan contains a masked
+The acceptance script checks that the saved create plan contains a masked
 host fingerprint. Use a build after alpha.4. Never print plan JSON to a log.
 
 For an upgrade test, import the disposable guest with the previous release
@@ -81,3 +81,27 @@ budget and save a plan for the single update. Applying that plan under the
 lower budget should also fail and leave the host configuration unchanged.
 Restore the budget, replan and apply the reviewed update, then repeat the
 stop phase before resizing.
+
+## Parallel preview regression test
+
+Use two fresh directories with separate local state, one for each CLI.
+Use the same OS account and user cache. Leave `TALOSHV_EXCLUSIVE_WRITER`
+unset and use a development build with preview locking. In each copy of the
+VM example, add a second resource with a distinct resource label and guest
+name on the same node. Keep the two resources independent. Use new guest
+names with no retained disks.
+
+Run the following in each directory with the corresponding CLI. Use a
+test budget that fits both guests and repeat with both CLIs running at once.
+
+```zsh
+"$cli" plan -input=false -parallelism=1
+"$cli" plan -input=false -parallelism=2
+"$cli" plan -input=false
+```
+
+Expect two creates and no RPC failures. For two one-vCPU guests, lower
+the local CPU budget to the current commitment plus one. Both previews
+can still pass individually. At the current commitment both should fail
+admission. Never apply these plans. Restore the original shell settings
+and verify that the host configuration and guest inventory are unchanged.

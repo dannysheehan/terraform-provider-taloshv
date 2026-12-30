@@ -45,7 +45,7 @@ plan when all inputs are known. Apply repeats the preflight with the real
 guest generation. Terraform readiness means a running, ready domain.
 Guest networking, cloud-init completion and SSH may take longer.
 
-### Host identity in development builds
+### Host identity since alpha.5
 
 After alpha.4, create plans require known values for `node`, `expected_hostname`
 and `name`, even if another input such as the guest key is deferred. The
@@ -57,6 +57,27 @@ When upgrading from alpha.4, discard old plans and run a normal plan with
 refresh enabled. Existing owned guests acquire the fingerprint on refresh
 without replacement. The fingerprint cannot distinguish cloned systems that
 share a UUID. Continue to coordinate all writers.
+
+## Planning more than one guest
+
+Each resource checks its own proposed change against live Talos definitions.
+A plan does not reserve CPU, memory or pool space for pending changes in
+other resources. For example, with three vCPUs committed against a limit
+of four, two separate one-vCPU creates can both pass planning. With one
+coordinated writer, apply rechecks the current definitions before each
+write. One guest may be created before the other fails admission.
+
+Check the combined demand first. Near a limit, add one guest to the
+configuration, plan and apply, then review remaining capacity before adding
+the next guest. After a partial apply, inspect state and live inventory,
+adjust the configuration and make a fresh plan. Preserve successful guests
+and their state.
+
+With alpha.5, concurrent previews on one node can fail with an RPC error.
+Use `terraform plan -parallelism=1` or `tofu plan -parallelism=1` for that
+release. Later builds with preview locking serialize configuration sessions
+that share one local cache. Serial planning still checks one guest at a time.
+Follow the [single-writer rules](../../SECURITY.md) across clients.
 
 ## Guest login and IPv4 discovery
 
@@ -187,7 +208,7 @@ free space beyond the new allocation. Use a dedicated pool with a verified
 mount. Image upload, image virtual-size inspection and permanent deletion
 are outside this resource.
 
-Development builds after alpha.4 also check budgets and every managed disk
+From alpha.5 the provider also checks budgets and every managed disk
 when making a temporary start persistent. The guest counts once towards the
 configured memory budget. Only the reserve needs to be available in addition
 to RAM already used by the running guest. The pool must resolve to a ready
