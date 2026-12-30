@@ -36,7 +36,7 @@ because it does not check this Sigstore bundle.
 ## Local build
 
 On Linux amd64 use Go 1.27.5, GoReleaser 2.20.7, Terraform 1.16.2, Bash,
-unzip and GNU coreutils. Start from a clean checkout without cluster credentials.
+unzip, jq, shasum and GNU coreutils. Start from a clean checkout without cluster credentials.
 
 ```zsh
 GOMAXPROCS=3 bash scripts/package.sh 0.1.0-alpha.1
@@ -46,8 +46,13 @@ This replaces only the generated `dist/packages/` directory. GoReleaser
 uses snapshot mode for packaging without a tag or publication. The script
 tests the versioned provider, checks six ZIPs and their SHA-256 hashes, and
 installs the Linux amd64 ZIP into a temporary Terraform filesystem mirror to
-validate both examples. Linux arm64, macOS amd64/arm64 and Windows amd64/arm64
-are cross-builds without native runtime testing.
+validate both examples and inspect the resource and data source schemas.
+
+GitHub Actions runs the same checks on macOS 26 Intel and Apple Silicon
+using the Darwin ZIPs from the package job. Each runner checks the archive
+checksum, host architecture and Terraform platform. Both jobs must pass
+before publication. These tests do not connect to Talos or exercise live
+VM operations. Linux arm64 and both Windows builds are cross-compiled only.
 
 ## Maintainer procedure
 
