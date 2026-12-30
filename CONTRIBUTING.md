@@ -38,3 +38,5 @@ locally. Scan the built executable with
 checks the linked build. Test additional platforms separately.
 
 See [GitHub prereleases](docs/releases.md) for packaging, signing and verification.
+
+For opt-in hardware checks see the [live acceptance procedure](docs/acceptance.md).

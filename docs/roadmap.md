@@ -1,7 +1,7 @@
 # VM lifecycle roadmap
 
 The first VM resource supports one UEFI guest per resource, a pinned
-image, one disk, one NIC, key-only initialization, import, persistent power
+image, a boot disk, optional data disks and multiple NICs, key-only initialization, import, persistent power
 changes and graceful retirement. See the [resource guide](resources/virtual_machine.md).
 
 | Reference | Design to evaluate |
@@ -16,8 +16,8 @@ changes and graceful retirement. See the [resource guide](resources/virtual_mach
 1. Investigate cross-controller locking and conditional writes before
    supporting simultaneous writers. The current design requires exclusive access.
 2. Test recovery from real API interruptions and host reboot during power changes.
-3. Add optional address discovery, multiple disks and NICs, and hardware updates
-   with explicit restart semantics. Keep permanent disk deletion separate.
+3. Evaluate explicit data volume lifecycle management and guest address selection.
+   Keep permanent disk deletion separate.
 4. Run dedicated acceptance tests on additional images, remote pools and
    OpenTofu. Vagrant compatibility results do not validate this provider.
 

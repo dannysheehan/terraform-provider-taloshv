@@ -1,6 +1,6 @@
 # taloshv_virtual_machine
 
-One native Talos VM with a UEFI boot disk named `root`, one interface named
+One native Talos VM with a UEFI boot disk named `root`, a primary interface named
 `lan`, a serial console and key-only cloud-init for the image's default user or a custom login.
 Start with a disposable guest. Read the [single-writer requirement](../../SECURITY.md)
 before planning. This resource uses the privileged Talos Go client.
@@ -94,9 +94,56 @@ Initialization stays immutable after creation. Migrate to a new guest to
 change it. Inspect guest cloud-init status and logs for package or script
 failures. The provider never runs the script on the Terraform workstation.
 
+## Additional disks and interfaces
+
+The `disk` argument still defines the boot disk and `network_interface`
+defines the primary interface. These optional inputs work with the
+[VM example](../../examples/virtual-machine/main.tf) on the development branch
+after v0.1.0-alpha.2.
+
+```hcl
+data_disks = [
+  { name = "data", size_gib = 8 },
+  { name = "logs", size_gib = 4 }
+]
+additional_network_interfaces = [
+  { name = "backup", link = "eth1" }
+]
+```
+
+Choose existing parent links on the target. Use unique lowercase DNS labels
+within each list. The names `root` for disks and `lan` for interfaces are
+reserved. Omit unused lists. All data disks start blank in the boot disk's
+pool. The guest is responsible for partitioning, mounting and networking.
+Check device identities inside the guest before formatting anything.
+Multiple usable IPv4 addresses make `ipv4_address` null.
+
+Disk and NIC order, names, sizes and links are fixed at creation. Changes
+require migration to a new VM. Import preserves the complete ordered device
+lists. Start and offline resize check the expected volume names in the pool.
+Retirement retains **all** disks, including blank data volumes. Any retained
+volume for the VM name blocks creation.
+
+## Offline CPU and memory changes
+
+Schedule downtime. Review each saved plan and apply it separately using the
+same exclusive writer procedure as creation. Each plan should update the
+existing VM in place.
+
+1. Set `power_state = "stopped"` with the original CPU and memory values.
+   Apply and check for a stopped, ready guest.
+2. Keep the guest stopped, change `num_cpus` or `memory_mib` and apply.
+   The provider checks allocations, available capacity and volumes again.
+3. Keep the new size, set `power_state = "running"` and apply. Verify the
+   guest sees the intended resources.
+
+A resize never initiates a shutdown. A running override or an attempt to
+combine power and sizing changes causes an error. Keep the applied sizes
+in configuration for future operations, including retirement.
+
 ## Schema
 
-The table lists required arguments. Only `power_state` can change in place.
+The table lists required arguments. Power changes and offline CPU and memory changes are supported in place.
 
 | Argument | Meaning |
 | --- | --- |
@@ -154,7 +201,7 @@ Preview a destroy in the dedicated example directory. Verify exactly one
 expected removal. Set the exclusive writer flag on the saved-plan apply.
 The provider requests graceful shutdown, waits for stopped and ready status,
 and removes only the matching document. The operation has a four-minute
-timeout and no forced power-off fallback. A retained root disk blocks
+timeout and no forced power-off fallback. Any retained guest disk blocks
 same-name recreation. Inspect all attachments before separately reclaiming
 or preserving the disk. Add `lifecycle { prevent_destroy = true }` to
 important VM configurations and keep independent backups.

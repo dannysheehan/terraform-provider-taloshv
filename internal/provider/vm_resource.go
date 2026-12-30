@@ -37,7 +37,9 @@ func (*virtualMachine) Schema(_ context.Context, _ resource.SchemaRequest, r *re
 		"disk": schema.SingleNestedAttribute{Required: true, Attributes: map[string]schema.Attribute{
 			"pool": str, "size_gib": num, "library": str, "image": str, "digest": str,
 		}},
-		"network_interface": schema.SingleNestedAttribute{Required: true, Attributes: map[string]schema.Attribute{"link": str}},
+		"data_disks":                    schema.ListNestedAttribute{Optional: true, Description: "Blank data disks in the root pool. Retained on destroy.", NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{"name": str, "size_gib": num}}},
+		"additional_network_interfaces": schema.ListNestedAttribute{Optional: true, Description: "Additional named interfaces with parent links.", NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{"name": str, "link": str}}},
+		"network_interface":             schema.SingleNestedAttribute{Required: true, Attributes: map[string]schema.Attribute{"link": str}},
 		"initialization": schema.SingleNestedAttribute{Required: true, Attributes: map[string]schema.Attribute{
 			"ssh_public_key": str,
 			"username":       schema.StringAttribute{Optional: true, Description: "Replace the image default login with a locked-password user."},
@@ -105,13 +107,13 @@ func (*virtualMachine) ModifyPlan(ctx context.Context, req resource.ModifyPlanRe
 		}
 		v.ID, v.Power, v.Stage = old.ID, old.Power, old.Stage
 		if !powerEdit(old, v) {
-			r.Diagnostics.AddError("Unsupported VM edit", "Hardware and initialization are immutable. Use a new name and migrate explicitly.")
+			r.Diagnostics.AddError("Unsupported VM edit", "Resize CPU or memory only in a separate apply with the guest stopped. Disks, network and initialization are immutable.")
 			return
 		}
-		if v.Desired != old.Desired {
+		if v.Desired != old.Desired || resized(old, v) {
 			e := session(ctx, v, false, func(ctx context.Context, b backend) error { return transition(ctx, b, &v, &old, false, true) })
 			if e != nil {
-				r.Diagnostics.AddError("Power preflight failed", e.Error())
+				r.Diagnostics.AddError("VM update preflight failed", e.Error())
 			}
 		}
 		return
@@ -166,7 +168,7 @@ func (*virtualMachine) Update(ctx context.Context, req resource.UpdateRequest, r
 	v.ID = old.ID
 	e := session(ctx, v, true, func(ctx context.Context, b backend) error { return transition(ctx, b, &v, &old, false, false) })
 	if e != nil {
-		r.Diagnostics.AddError("Power transition incomplete", e.Error())
+		r.Diagnostics.AddError("VM update incomplete", e.Error())
 		return
 	}
 	r.Diagnostics.Append(r.State.Set(ctx, &v)...)
@@ -183,7 +185,7 @@ func (*virtualMachine) Delete(ctx context.Context, req resource.DeleteRequest, r
 		r.Diagnostics.AddError("Retirement incomplete", e.Error())
 		return
 	}
-	r.Diagnostics.AddWarning("Guest disk retained", "Inspect "+v.Disk.Pool+"/"+v.Name+"__root.img before reusing this name.")
+	r.Diagnostics.AddWarning("Guest disk retained", "Inspect "+v.Disk.Pool+"/"+v.Name+"__* before reusing this name.")
 }
 
 func (*virtualMachine) ImportState(ctx context.Context, req resource.ImportStateRequest, r *resource.ImportStateResponse) {
