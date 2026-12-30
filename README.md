@@ -3,15 +3,20 @@
 [![Provider checks](https://github.com/dannysheehan/terraform-provider-taloshv/actions/workflows/ci.yml/badge.svg)](https://github.com/dannysheehan/terraform-provider-taloshv/actions/workflows/ci.yml)
 
 Manage native Talos Hypervisor guests and inspect storage pools and content libraries
-through Terraform. This independent community project is unaffiliated with
+through Terraform or OpenTofu. This independent community project is unaffiliated with
 Sidero Labs and HashiCorp.
 
 **Experimental.** Start with the read-only [host data source](docs/data-sources/host.md).
 The [virtual machine resource](docs/resources/virtual_machine.md) creates,
 imports, gracefully stops, starts and retires UEFI guests. Retirement
 keeps all disks. Version 0.1.0-alpha.2 adds [guest initialization](docs/resources/virtual_machine.md#guest-login-and-ipv4-discovery)
-and IPv4 discovery. The development branch adds [extra disks and NICs](docs/resources/virtual_machine.md#additional-disks-and-interfaces)
-and offline CPU and memory resizing. There is no Registry release. OpenTofu is unverified.
+and IPv4 discovery. Version 0.1.0-alpha.3 adds [extra disks and NICs](docs/resources/virtual_machine.md#additional-disks-and-interfaces)
+and offline CPU and memory resizing. There is no Registry release.
+
+[Get started with a verified GitHub ZIP](docs/getting-started.md) using
+Terraform 1.16.2 or OpenTofu 1.13.14. Use separate state directories.
+See [interruption recovery](docs/recovery.md) if an apply loses contact
+with the host.
 
 **Before using the VM resource**, coordinate exclusive access to the host
 configuration. Talos 1.15 applies whole machine configurations and lacks

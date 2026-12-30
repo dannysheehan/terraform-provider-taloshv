@@ -39,11 +39,15 @@ jobs:
           echo '64e922d54505a8ac65e01b8d494833092c28310c49f4601a41a9d5bc7cda8553  gr.tar.gz' | sha256sum -c -
           tar xzf gr.tar.gz goreleaser
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Install verified OpenTofu
+        run: bash scripts/ci-install-tofu.sh linux_amd64
       - name: Build and verify archives
         env:
           VERSION: ${{ inputs.version || '0.0.0-alpha.1' }}
           GOMAXPROCS: "3"
-        run: bash scripts/package.sh "$VERSION"
+        run: |
+          bash scripts/package.sh "$VERSION"
+          bash scripts/test-package.sh "$VERSION" linux_amd64 tofu
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages
@@ -79,11 +83,17 @@ jobs:
         with:
           terraform_version: "1.16.2"
           terraform_wrapper: false
-      - name: Verify native package and Terraform schemas
+      - name: Install verified OpenTofu
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: bash scripts/ci-install-tofu.sh "$PLATFORM"
+      - name: Verify native package with Terraform and OpenTofu
         env:
           VERSION: ${{ inputs.version || '0.0.0-alpha.1' }}
           PLATFORM: ${{ matrix.platform }}
-        run: bash scripts/test-package.sh "$VERSION" "$PLATFORM"
+        run: |
+          bash scripts/test-package.sh "$VERSION" "$PLATFORM"
+          bash scripts/test-package.sh "$VERSION" "$PLATFORM" tofu
 
   publish:
     name: Sign and publish prerelease
@@ -133,5 +143,5 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Talos Hypervisor provider v$VERSION" --prerelease --latest=false \
-            --notes "Experimental GitHub prerelease from $GITHUB_SHA. See docs/releases.md for signature verification. Review SECURITY.md before any VM writes. Terraform package checks passed on Linux amd64 and macOS amd64/arm64." \
+            --notes "Experimental GitHub prerelease from $GITHUB_SHA. See docs/releases.md for signature verification. Review SECURITY.md before any VM writes. Terraform and OpenTofu package checks passed on Linux amd64 and macOS amd64/arm64." \
             ./*.zip ./*_SHA256SUMS ./*.sigstore.json

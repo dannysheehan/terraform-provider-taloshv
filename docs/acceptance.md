@@ -4,8 +4,10 @@ This opt-in Linux test writes a real Talos machine configuration, consumes
 storage and leaves disks for separate inspection. Never run it from public
 CI. Use a dedicated test host or coordinate every writer as described in
 [SECURITY.md](../SECURITY.md). Use a trusted checkout and a fresh private
-directory. The script runs Terraform commands with
-a local provider override. Use Terraform 1.16.2, Go 1.27.5, Bash, jq and GNU
+directory. The script defaults to Terraform 1.16.2. For OpenTofu 1.13.14 set
+`export TALOSHV_CLI=tofu` and use `registry.opentofu.org/dannysheehan/taloshv`
+as the development override address. Use a new workspace for each run.
+Both methods require Go 1.27.5, Bash, jq, OpenSSL and GNU
 coreutils. Verify the Talos context and target host first.
 
 From the repository root, set up the local build and development override
@@ -14,7 +16,9 @@ and `TALOSCONFIG` paths. Set the CPU, memory and pool budgets from the
 [VM guide](resources/virtual_machine.md) for your environment. Supply
 `TF_VAR_node`, `TF_VAR_expected_hostname`, `TF_VAR_pool`, `TF_VAR_library`,
 `TF_VAR_image`, `TF_VAR_digest`, `TF_VAR_link` and `TF_VAR_public_key`
-as exported variables in a dedicated shell. Return to the repository root before continuing. Use a trusted Ubuntu image, a temporary public key
+as exported variables in a dedicated shell. Return to the repository root
+before continuing.
+ Use a trusted cloud image, a temporary public key
 and an approved guest LAN. The example connects two NICs to that same LAN.
 Only use this topology where it is appropriate.
 
@@ -36,6 +40,7 @@ unset TF_VAR_image TF_VAR_digest TF_VAR_link TF_VAR_public_key TF_VAR_name
 TALOSHV_EXCLUSIVE_WRITER=1 bash "$repo/scripts/acceptance.sh" preview
 ```
 
+For larger images, set `disk_size_gib` in the JSON before previewing.
 Inspect `create.plan.log` locally. Expect only one new 1-vCPU, 768 MiB VM
 with an 8 GiB boot disk and a 1 GiB data disk. Run each phase separately,
 checking results before proceeding.
