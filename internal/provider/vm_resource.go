@@ -32,12 +32,18 @@ func (*virtualMachine) Schema(_ context.Context, _ resource.SchemaRequest, r *re
 	observed := schema.StringAttribute{Computed: true}
 	r.Schema = schema.Schema{Description: "Experimental Talos UEFI guest. Destroy retains the disk.", Attributes: map[string]schema.Attribute{
 		"node": str, "expected_hostname": str, "name": str, "num_cpus": num, "memory_mib": num,
-		"id": observed, "power_state": str, "observed_power_state": observed, "stage": observed,
+		"ipv4_address": schema.StringAttribute{Computed: true, Description: "Single usable IPv4 reported by the running guest agent, otherwise null."},
+		"id":           observed, "power_state": str, "observed_power_state": observed, "stage": observed,
 		"disk": schema.SingleNestedAttribute{Required: true, Attributes: map[string]schema.Attribute{
 			"pool": str, "size_gib": num, "library": str, "image": str, "digest": str,
 		}},
 		"network_interface": schema.SingleNestedAttribute{Required: true, Attributes: map[string]schema.Attribute{"link": str}},
-		"initialization":    schema.SingleNestedAttribute{Required: true, Attributes: map[string]schema.Attribute{"ssh_public_key": str}},
+		"initialization": schema.SingleNestedAttribute{Required: true, Attributes: map[string]schema.Attribute{
+			"ssh_public_key": str,
+			"username":       schema.StringAttribute{Optional: true, Description: "Replace the image default login with a locked-password user."},
+			"packages":       schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Package names to install on first boot."},
+			"startup_script": schema.StringAttribute{Optional: true, Sensitive: true, Description: "First-boot /bin/sh script run as root. Never include secrets."},
+		}},
 	}}
 }
 

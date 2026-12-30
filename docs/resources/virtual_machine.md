@@ -1,7 +1,7 @@
 # taloshv_virtual_machine
 
 One native Talos VM with a UEFI boot disk named `root`, one interface named
-`lan`, a serial console and key-only cloud-init for the image's default user.
+`lan`, a serial console and key-only cloud-init for the image's default user or a custom login.
 Start with a disposable guest. Read the [single-writer requirement](../../SECURITY.md)
 before planning. This resource uses the privileged Talos Go client.
 
@@ -42,9 +42,61 @@ plan when all inputs are known. Apply repeats the preflight with the real
 guest generation. Terraform readiness means a running, ready domain.
 Guest networking, cloud-init completion and SSH may take longer.
 
+## Guest login and IPv4 discovery
+
+The [example](../../examples/virtual-machine/main.tf) keeps the original
+image login and key-only initialization by default. For an Ubuntu guest
+with access to its package repositories, optionally set these inputs in a
+private tfvars file before the first plan.
+
+```hcl
+username = "labguest"
+packages = ["qemu-guest-agent"]
+startup_script = <<-SH
+  set -eu
+  systemctl start qemu-guest-agent
+  echo ready > /var/tmp/first-boot
+SH
+```
+
+After applying, use the example output. Verify the SSH host fingerprint
+using the trusted guest console before accepting a new host key.
+
+```zsh
+terraform output -raw vm_ip
+```
+
+The provider reads CIDR addresses from Talos VM status. The guest agent must
+be running. Only one distinct usable IPv4 address is returned. A stopped VM,
+missing agent, link-local addresses or multiple candidates can leave
+`ipv4_address` null. Terraform omits null root outputs. Addresses are
+reported by the guest itself and do not authenticate an SSH endpoint.
+
+When the package list includes `qemu-guest-agent`, creation and start wait
+up to 90 seconds after domain readiness for an address, within the overall
+operation timeout. Otherwise discovery is immediate. If the agent starts
+later, inspect and apply a `terraform plan -refresh-only` using a saved plan
+to refresh outputs. An address does not imply SSH or cloud-init readiness.
+
+### Optional initialization fields
+
+- `username` selects one non-root login instead of the image default account.
+  Use a fresh lowercase Linux username. The account receives the required
+  Ed25519 key and a locked password. No sudo rule is added.
+- `packages` is an ordered list of 1 to 64 unique package names, installed
+  by cloud-init through the guest's package manager. Omit it to skip installs.
+- `startup_script` is a first-boot script passed to `/bin/sh -c` as root
+  by cloud-init. Use trusted UTF-8 text with LF endings up to 16 KiB.
+  Terraform masks the input in normal plans. State, saved plans and the host
+  configuration contain the script in plaintext. Never include credentials.
+
+Initialization stays immutable after creation. Migrate to a new guest to
+change it. Inspect guest cloud-init status and logs for package or script
+failures. The provider never runs the script on the Terraform workstation.
+
 ## Schema
 
-All arguments are required. Only `power_state` can change in place.
+The table lists required arguments. Only `power_state` can change in place.
 
 | Argument | Meaning |
 | --- | --- |
@@ -57,7 +109,7 @@ All arguments are required. Only `power_state` can change in place.
 | `initialization.ssh_public_key` | One Ed25519 public key without comment or options |
 | `power_state` | First create with `running`. Change to `stopped` for graceful stop and back to `running` for start. |
 
-Computed attributes are `id`, `stage` and `observed_power_state`. A runtime
+Computed attributes are `id`, `stage`, `observed_power_state` and `ipv4_address`. A runtime
 override can differ from the persistent setting until host reboot. Refresh
 reports the observation. A no-change plan does not clear an operator's
 temporary override. A create or start can clear a stale stop override after

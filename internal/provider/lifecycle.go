@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"time"
 
@@ -40,6 +41,7 @@ func refresh(ctx context.Context, b backend, v *vm, importing bool) error {
 	if s.power == "" {
 		return errors.New("definition present but runtime status unavailable. Retry refresh")
 	}
+	v.IP = guestIPv4(s.power, s.addresses)
 	v.Power = types.StringValue(s.power)
 	v.Stage = types.StringValue(s.stage)
 	return nil
@@ -192,6 +194,7 @@ func transition(ctx context.Context, b backend, v *vm, old *vm, remove, planOnly
 		return e
 	}
 	started := false
+	var addressDeadline time.Time
 	for {
 		cur, e = b.snapshot(ctx, *v)
 		if e != nil {
@@ -214,6 +217,19 @@ func transition(ctx context.Context, b backend, v *vm, old *vm, remove, planOnly
 				continue
 			}
 			if !remove && v.matches(cur.current, cur.hostID) && cur.power == v.Desired && cur.stage == "ready" {
+				v.IP = guestIPv4(cur.power, cur.addresses)
+				if cur.power == "running" && v.IP.IsNull() && slices.Contains(v.Init.Packages, "qemu-guest-agent") {
+					if addressDeadline.IsZero() {
+						addressDeadline = time.Now().Add(90 * time.Second)
+					}
+					deadline, _ := ctx.Deadline()
+					if time.Now().Before(addressDeadline) && (deadline.IsZero() || time.Until(deadline) > 10*time.Second) {
+						if e = wait(ctx); e != nil {
+							return e
+						}
+						continue
+					}
+				}
 				v.Power = types.StringValue(cur.power)
 				v.Stage = types.StringValue(cur.stage)
 				return nil
@@ -230,5 +246,6 @@ func transition(ctx context.Context, b backend, v *vm, old *vm, remove, planOnly
 func powerEdit(old, next vm) bool {
 	next.Power, next.Stage = old.Power, old.Stage
 	next.Desired = old.Desired
-	return old == next
+	next.IP = old.IP
+	return reflect.DeepEqual(old, next)
 }

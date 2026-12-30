@@ -37,10 +37,14 @@ type nic struct {
 }
 
 type seed struct {
-	Key string `tfsdk:"ssh_public_key"`
+	User     types.String `tfsdk:"username"`
+	Packages []string     `tfsdk:"packages"`
+	Script   types.String `tfsdk:"startup_script"`
+	Key      string       `tfsdk:"ssh_public_key"`
 }
 
 type vm struct {
+	IP       types.String `tfsdk:"ipv4_address"`
 	Node     string       `tfsdk:"node"`
 	Hostname string       `tfsdk:"expected_hostname"`
 	Name     string       `tfsdk:"name"`
@@ -94,7 +98,7 @@ func (v vm) validate() error {
 	if e != nil || k.Type() != ssh.KeyAlgoED25519 || strings.TrimSpace(string(ssh.MarshalAuthorizedKey(k))) != v.Init.Key {
 		return errors.New("provide one canonical Ed25519 public key without options or comment")
 	}
-	return nil
+	return v.Init.validate()
 }
 
 func (v vm) prefix() string { return v.Node + "/" + v.Hostname + "/" + v.Name + "/" }
@@ -112,7 +116,10 @@ func (v vm) document(hostID string) (*hv.VirtualMachineConfigV1Alpha1, error) {
 	if v.Memory%1024 == 0 {
 		size = fmt.Sprintf("%dGiB", v.Memory/1024)
 	}
-	// All interpolated names are restricted identifiers. Never accept arbitrary cloud-init.
+	data, err := v.Init.userData()
+	if err != nil {
+		return nil, err
+	}
 	raw := fmt.Sprintf(`apiVersion: v1alpha1
 kind: VirtualMachineConfig
 name: %q
@@ -137,7 +144,7 @@ guest:
     pool: %q
     userData: %q
     metaData: %q
-`, v.Name, v.Desired, v.CPUs, size, v.Network.Link, v.Disk.Pool, v.Disk.Size, v.Disk.Library, v.Disk.Image, v.Disk.Digest, v.Disk.Pool, keyPrefix+v.Init.Key+"\n", "instance-id: "+tag+"\nlocal-hostname: "+v.Name+"\n")
+`, v.Name, v.Desired, v.CPUs, size, v.Network.Link, v.Disk.Pool, v.Disk.Size, v.Disk.Library, v.Disk.Image, v.Disk.Digest, v.Disk.Pool, data, "instance-id: "+tag+"\nlocal-hostname: "+v.Name+"\n")
 	doc, e := configloader.NewFromBytes([]byte(raw))
 	if e != nil || len(doc.Documents()) != 1 {
 		return nil, errors.New("invalid VM document")
@@ -195,7 +202,11 @@ func (v *vm) recover(m *hv.VirtualMachineConfigV1Alpha1, hostID string) error {
 	}
 	candidate := *v
 	candidate.Desired = m.PowerState().String()
-	candidate.Init.Key = strings.TrimSuffix(strings.TrimPrefix(ci.UserData(), keyPrefix), "\n")
+	init, err := decodeSeed(ci.UserData())
+	if err != nil {
+		return err
+	}
+	candidate.Init = init
 	candidate.Disk = disk{Pool: d.Pool(), Size: int64(diskGiB), Library: img.Library(), Image: img.File(), Digest: img.Digest()}
 	candidate.Network.Link = m.Networking().Interfaces()[0].Link()
 	candidate.CPUs = int64(m.CPU().Count())

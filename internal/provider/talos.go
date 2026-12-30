@@ -28,6 +28,7 @@ import (
 )
 
 type snapshot struct {
+	addresses              []string
 	hostID, revision       string
 	docs                   []config.Document
 	raw                    []byte
@@ -81,6 +82,7 @@ func (a api) snapshot(ctx context.Context, v vm) (snapshot, error) {
 	if e == nil {
 		s.power = status.TypedSpec().PowerState.String()
 		s.stage = status.TypedSpec().Stage.String()
+		s.addresses = status.TypedSpec().Addresses
 	} else if !state.IsNotFoundError(e) {
 		return s, errors.New("cannot read VM runtime status")
 	}

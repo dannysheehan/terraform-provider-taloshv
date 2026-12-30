@@ -33,5 +33,28 @@ resource "taloshv_virtual_machine" "demo" {
   }
 
   network_interface = { link = var.link }
-  initialization    = { ssh_public_key = var.public_key }
+  initialization = {
+    ssh_public_key = var.public_key
+    username       = var.username
+    packages       = var.packages
+    startup_script = var.startup_script
+  }
+}
+
+variable "username" {
+  type    = string
+  default = null
+}
+variable "packages" {
+  type    = list(string)
+  default = null
+}
+variable "startup_script" {
+  type      = string
+  sensitive = true
+  default   = null
+}
+
+output "vm_ip" {
+  value = taloshv_virtual_machine.demo.ipv4_address
 }
