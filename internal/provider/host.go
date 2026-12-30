@@ -22,9 +22,10 @@ import (
 
 type host struct{}
 type guest struct {
-	Power   string `tfsdk:"power_state"`
-	Stage   string `tfsdk:"stage"`
-	Restart bool   `tfsdk:"restart_pending"`
+	IP      types.String `tfsdk:"ipv4_address"`
+	Power   string       `tfsdk:"power_state"`
+	Stage   string       `tfsdk:"stage"`
+	Restart bool         `tfsdk:"restart_pending"`
 }
 type inventory struct {
 	Node      string            `tfsdk:"node"`
@@ -44,6 +45,7 @@ func (*host) Schema(_ context.Context, _ datasource.SchemaRequest, r *datasource
 		"storage_pools":     schema.MapAttribute{Computed: true, ElementType: types.StringType, Description: "Pool phases by name."},
 		"content_libraries": schema.MapAttribute{Computed: true, ElementType: types.StringType, Description: "Library phases by name."},
 		"virtual_machines": schema.MapNestedAttribute{Computed: true, Description: "VM status by name.", NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
+			"ipv4_address":    schema.StringAttribute{Computed: true},
 			"power_state":     schema.StringAttribute{Computed: true},
 			"stage":           schema.StringAttribute{Computed: true},
 			"restart_pending": schema.BoolAttribute{Computed: true},
@@ -112,7 +114,7 @@ func (i *inventory) read(ctx context.Context, st state.CoreStateReader) error {
 	i.Libraries = make(map[string]string)
 	for vm := range vms.All() {
 		s := vm.TypedSpec()
-		i.VMs[vm.Metadata().ID()] = guest{Power: s.PowerState.String(), Stage: s.Stage.String(), Restart: s.RestartPending}
+		i.VMs[vm.Metadata().ID()] = guest{IP: guestIPv4(s.PowerState.String(), s.Addresses), Power: s.PowerState.String(), Stage: s.Stage.String(), Restart: s.RestartPending}
 	}
 	for p := range pools.All() {
 		i.Pools[p.Metadata().ID()] = p.TypedSpec().Phase.String()

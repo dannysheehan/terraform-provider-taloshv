@@ -9,7 +9,7 @@ Sidero Labs and HashiCorp.
 **Experimental.** Start with the read-only [host data source](docs/data-sources/host.md).
 The [virtual machine resource](docs/resources/virtual_machine.md) creates,
 imports, gracefully stops, starts and retires UEFI guests. Retirement
-keeps root disks. There is no Registry release. OpenTofu is unverified.
+keeps root disks. On the development branch, [guest initialization](docs/resources/virtual_machine.md#guest-login-and-ipv4-discovery) supports a custom login, packages, a first-boot script and IPv4 discovery. These fields are absent from v0.1.0-alpha.1. There is no Registry release. OpenTofu is unverified.
 
 **Before using the VM resource**, coordinate exclusive access to the host
 configuration. Talos 1.15 applies whole machine configurations and lacks

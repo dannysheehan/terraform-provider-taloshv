@@ -35,3 +35,13 @@ outside Terraform. Avoid trace logs on real infrastructure.
 
 Never upload credentials, configurations, state, plans or private inventory
 to issues, pull requests or CI. Use synthetic reproductions.
+
+## Guest initialization
+
+Startup scripts execute as root in the guest. Review changes before applying
+them and never interpolate untrusted values. The sensitive Terraform flag
+masks normal CLI output. The script is still readable in state, saved plans
+and Talos machine configuration. Do not embed credentials or tokens.
+Use a fresh username and trusted images and package repositories.
+The guest agent supplies network addresses. Independently authenticate the
+SSH host key before sending any commands or credentials.

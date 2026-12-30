@@ -8,6 +8,7 @@ import (
 
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/siderolabs/talos/pkg/machinery/hypervisorhelpers"
 	"github.com/siderolabs/talos/pkg/machinery/resources/hypervisor"
 	"github.com/siderolabs/talos/pkg/machinery/resources/network"
@@ -42,6 +43,7 @@ func (f *fixture) List(_ context.Context, k resource.Kind, _ ...state.ListOption
 		v := hypervisor.NewVirtualMachineStatus(hypervisor.NamespaceName, "demo")
 		v.TypedSpec().PowerState = hypervisorhelpers.VirtualMachinePowerStateRunning
 		v.TypedSpec().Stage = hypervisorhelpers.VirtualMachineStageReady
+		v.TypedSpec().Addresses = []string{"192.0.2.14/24"}
 		v.TypedSpec().RestartPending = true
 		v.TypedSpec().Error = "private detail"
 		item = v
@@ -59,7 +61,7 @@ func TestInventory(t *testing.T) {
 	if err := i.read(t.Context(), &fixture{}); err != nil {
 		t.Fatal(err)
 	}
-	if i.VMs["demo"] != (guest{Power: "running", Stage: "ready", Restart: true}) {
+	if i.VMs["demo"] != (guest{IP: types.StringValue("192.0.2.14"), Power: "running", Stage: "ready", Restart: true}) {
 		t.Fatal("wrong VM observation")
 	}
 	if _, ok := i.Pools["pool"]; !ok {

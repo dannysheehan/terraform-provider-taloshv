@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -27,7 +28,7 @@ func sample(t *testing.T) vm {
 	if e != nil {
 		t.Fatal(e)
 	}
-	v := vm{Desired: "running", Node: "192.0.2.10", Hostname: "host", Name: "demo", CPUs: 1, Memory: 768, Disk: disk{"guests", 8, "images", "ubuntu.img", "sha256:" + strings.Repeat("a", 64)}, Network: nic{"eth0"}, Init: seed{strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))}}
+	v := vm{Desired: "running", Node: "192.0.2.10", Hostname: "host", Name: "demo", CPUs: 1, Memory: 768, Disk: disk{"guests", 8, "images", "ubuntu.img", "sha256:" + strings.Repeat("a", 64)}, Network: nic{"eth0"}, Init: seed{Key: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))}}
 	v.ID = types.StringValue(v.prefix() + strings.Repeat("1", 32))
 	return v
 }
@@ -128,7 +129,7 @@ func TestLifecycle(t *testing.T) {
 		t.Fatal(e)
 	}
 	imported := vm{Node: v.Node, Hostname: v.Hostname, Name: v.Name, ID: v.ID}
-	if e := refresh(t.Context(), f, &imported, true); e != nil || imported != v {
+	if e := refresh(t.Context(), f, &imported, true); e != nil || !reflect.DeepEqual(imported, v) {
 		t.Fatalf("import %v", e)
 	}
 	if e := change(t.Context(), f, &v, true, true); e != nil || f.stops != 0 {
@@ -318,7 +319,7 @@ func TestRejectOversizedGuestCommitments(t *testing.T) {
 				t.Fatal("accepted out-of-range byte count")
 			}
 			original := v
-			if err := v.recover(m, "host"); err == nil || v != original {
+			if err := v.recover(m, "host"); err == nil || !reflect.DeepEqual(v, original) {
 				t.Fatal("unsafe size imported into state")
 			}
 		})
