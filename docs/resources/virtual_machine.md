@@ -1,19 +1,24 @@
+---
+description: |-
+  Manage a native Talos UEFI virtual machine and its persistent power state.
+---
+
 # taloshv_virtual_machine
 
 One native Talos VM with a UEFI boot disk named `root`, a primary interface named
 `lan`, a serial console and key-only cloud-init for the image's default user or a custom login.
-Start with a disposable guest. Read the [single-writer requirement](../../SECURITY.md)
+Start with a disposable guest. Read the [single-writer requirement](https://github.com/dannysheehan/terraform-provider-taloshv/blob/main/SECURITY.md)
 before planning. This resource uses the privileged Talos Go client.
 
-See the [OpenTofu and Terraform walkthrough](../getting-started.md) for installation
-from a signed prerelease and [recovery guidance](../recovery.md) for interrupted writes.
+See the [OpenTofu and Terraform walkthrough](https://github.com/dannysheehan/terraform-provider-taloshv/blob/main/docs/getting-started.md) for installation
+from a signed prerelease and [recovery guidance](https://github.com/dannysheehan/terraform-provider-taloshv/blob/main/docs/recovery.md) for interrupted writes.
 
 ## First run
 
-Follow the [local build instructions](../../README.md) in a fresh shell.
+Follow the [local build instructions](https://github.com/dannysheehan/terraform-provider-taloshv/blob/main/README.md) in a fresh shell.
 Keep the development override, `TALOSCONFIG`, `TF_VAR_node` and
 `TF_VAR_expected_hostname` from that example. Copy the
-[VM example](../../examples/virtual-machine/main.tf) into a **separate empty
+[VM example](https://github.com/dannysheehan/terraform-provider-taloshv/blob/main/examples/virtual-machine/main.tf) into a **separate empty
 directory** and run Terraform there. Use one absolute Talos client config
 path and verify the active context. Set the following values for your host.
 
@@ -77,11 +82,11 @@ With alpha.5, concurrent previews on one node can fail with an RPC error.
 Use `terraform plan -parallelism=1` or `tofu plan -parallelism=1` for that
 release. Starting with alpha.6, the provider serializes configuration sessions
 that share one local cache. Serial planning still checks one guest at a time.
-Follow the [single-writer rules](../../SECURITY.md) across clients.
+Follow the [single-writer rules](https://github.com/dannysheehan/terraform-provider-taloshv/blob/main/SECURITY.md) across clients.
 
 ## Guest login and IPv4 discovery
 
-The [example](../../examples/virtual-machine/main.tf) keeps the original
+The [example](https://github.com/dannysheehan/terraform-provider-taloshv/blob/main/examples/virtual-machine/main.tf) keeps the original
 image login and key-only initialization by default. For an Ubuntu guest
 with access to its package repositories, optionally set these inputs in a
 private tfvars file before the first plan.
@@ -135,7 +140,7 @@ failures. The provider never runs the script on the Terraform workstation.
 
 The `disk` argument still defines the boot disk and `network_interface`
 defines the primary interface. These optional inputs work with the
-[VM example](../../examples/virtual-machine/main.tf) from version 0.1.0-alpha.3 onward.
+[VM example](https://github.com/dannysheehan/terraform-provider-taloshv/blob/main/examples/virtual-machine/main.tf) from version 0.1.0-alpha.3 onward.
 
 ```hcl
 data_disks = [

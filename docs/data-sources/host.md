@@ -1,3 +1,8 @@
+---
+description: |-
+  Read the guests, storage pools and content libraries on one Talos node.
+---
+
 # taloshv_host
 
 Observe one Talos node. The provider reads the hostname first and stops on
@@ -24,4 +29,4 @@ returns a diagnostic and discards the results. Reads share a 30-second
 timeout. These are successive observations. Missing runtime status does
 not establish that a VM name is free or that a persistent definition is gone.
 
-[Complete example](../../examples/host/main.tf)
+[Complete example](https://github.com/dannysheehan/terraform-provider-taloshv/blob/main/examples/host/main.tf)

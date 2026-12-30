@@ -32,10 +32,21 @@ mkdir -p "$mirror"
 cp "dist/packages/$archive" "$mirror/"
 export TF_CLI_CONFIG_FILE="$work/terraform.rc"
 printf 'provider_installation {\n filesystem_mirror {\n path = "%s/mirror"\n }\n}\n' "$work" > "$TF_CLI_CONFIG_FILE"
-for example in host virtual-machine; do
+for example in host virtual-machine registry; do
   mkdir "$work/$example"
-  awk -v version="$version" '{ print } /source =/ { print "      version = \"= " version "\"" }' \
-    "examples/$example/main.tf" > "$work/$example/main.tf"
+  if [[ $example == registry ]]; then
+    # Validate the Registry overview with the package being tested, including PR versions.
+    awk -v version="$version" '
+      /^```hcl$/ { code=1; next }
+      /^```$/ && code { exit }
+      code && $1=="version" { print "      version = \"= " version "\""; next }
+      code { print }
+    ' docs/index.md > "$work/$example/main.tf"
+    grep -q 'data "taloshv_host"' "$work/$example/main.tf"
+  else
+    awk -v version="$version" '{ print } /source =/ { print "      version = \"= " version "\"" }' \
+      "examples/$example/main.tf" > "$work/$example/main.tf"
+  fi
   "$cli" -chdir="$work/$example" init -backend=false -input=false
   "$cli" -chdir="$work/$example" validate
   "$cli" -chdir="$work/$example" providers schema -json |

@@ -4,9 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Prerelease version without v (for example 0.1.0-alpha.1)
+        description: Prerelease version without v (for example 0.1.0-beta.2)
         required: true
         type: string
+      publish:
+        description: Sign and publish after release environment approval
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
@@ -48,12 +53,14 @@ jobs:
         run: |
           bash scripts/package.sh "$VERSION"
           bash scripts/test-package.sh "$VERSION" linux_amd64 tofu
+          bash scripts/test-release.sh "$VERSION"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages
           path: |
             dist/packages/*.zip
             dist/packages/*_SHA256SUMS
+            dist/packages/*_manifest.json
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
@@ -98,7 +105,8 @@ jobs:
   publish:
     name: Sign and publish prerelease
     needs: [package, macos]
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'dannysheehan/terraform-provider-taloshv'
+    environment: release
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' && github.repository == 'dannysheehan/terraform-provider-taloshv'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -108,6 +116,13 @@ jobs:
     env:
       VERSION: ${{ inputs.version }}
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            terraform-registry-manifest.json
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: packages
@@ -122,7 +137,14 @@ jobs:
               contains(["Provider checks", "Windows mount tests", "Security checks", "Analyze (actions)", "Analyze (go)"])'
           gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$VERSION" |
             jq -e --arg tag "refs/tags/v$VERSION" 'all(.[]; .ref != $tag)'
-      - name: Sign and verify the checksum manifest
+      - name: GPG sign and verify the Registry checksums
+        env:
+          GPG_SIGNING_KEY: ${{ secrets.GPG_SIGNING_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          GPG_PRIMARY_FINGERPRINT: ${{ vars.GPG_PRIMARY_FINGERPRINT }}
+          GPG_SIGNING_FINGERPRINT: ${{ vars.GPG_SIGNING_FINGERPRINT }}
+        run: bash scripts/sign-release.sh "$VERSION" packages
+      - name: Sign and verify the same checksums with Sigstore
         working-directory: packages
         run: |
           curl -fsSL --retry 3 https://github.com/sigstore/cosign/releases/download/v3.1.7/cosign-linux-amd64 -o "$RUNNER_TEMP/cosign"
@@ -141,7 +163,8 @@ jobs:
         working-directory: packages
         run: |
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          sha256sum -c "terraform-provider-taloshv_${VERSION}_SHA256SUMS"
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Talos Hypervisor provider v$VERSION" --prerelease --latest=false \
             --notes "Experimental GitHub prerelease from $GITHUB_SHA. See docs/releases.md for signature verification. Review SECURITY.md before any VM writes. Terraform and OpenTofu package checks passed on Linux amd64 and macOS amd64/arm64." \
-            ./*.zip ./*_SHA256SUMS ./*.sigstore.json
+            ./*.zip ./*_manifest.json ./*_SHA256SUMS ./*_SHA256SUMS.sig ./*.sigstore.json
