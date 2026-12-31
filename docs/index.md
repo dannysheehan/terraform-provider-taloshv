@@ -13,10 +13,10 @@ provider is experimental. Start with read-only inventory.
 
 ## Example usage
 
-Use the exact version of the prerelease you installed. The example targets
-the first planned Registry build. For GitHub packages, follow the
-[verified mirror installation guide](https://github.com/dannysheehan/terraform-provider-taloshv/blob/main/docs/getting-started.md)
-and use the version that matches the ZIP.
+Save the following as `main.tf` in a new directory and run `terraform init`
+and `terraform validate`. Terraform downloads the exact prerelease from the
+public Registry. For OpenTofu, follow the
+[verified mirror installation guide](https://github.com/dannysheehan/terraform-provider-taloshv/blob/main/docs/getting-started.md#install-the-github-zip).
 
 ```hcl
 terraform {

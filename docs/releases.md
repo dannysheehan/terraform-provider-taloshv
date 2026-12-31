@@ -1,8 +1,10 @@
 # GitHub prereleases
 
-These experimental packages are distributed through [GitHub Releases](https://github.com/dannysheehan/terraform-provider-taloshv/releases).
-The Terraform Registry is a separate publication step. Review [the safety model](../SECURITY.md)
-before granting the provider access to Talos.
+Install beta.2 with Terraform from the
+[Terraform Registry](https://registry.terraform.io/providers/dannysheehan/taloshv/latest).
+The [installation guide](getting-started.md) also covers OpenTofu using
+[GitHub Releases](https://github.com/dannysheehan/terraform-provider-taloshv/releases).
+Review [the safety model](../SECURITY.md) before granting access to Talos.
 
 ## Verify a download
 
@@ -14,7 +16,7 @@ commit on main. Run in a fresh directory. The example uses Linux amd64.
 (
   set -eu
   repo=dannysheehan/terraform-provider-taloshv
-  version=0.1.0-beta.1
+  version=0.1.0-beta.2
   prefix=terraform-provider-taloshv_${version}
   archive=${prefix}_linux_amd64.zip
   sums=${prefix}_SHA256SUMS
@@ -39,7 +41,7 @@ On Linux amd64 use Go 1.27.5, GoReleaser 2.20.7, Terraform 1.16.2, Bash,
 unzip, jq, shasum and GNU coreutils. Start from a clean checkout without cluster credentials.
 
 ```zsh
-GOMAXPROCS=3 bash scripts/package.sh 0.1.0-beta.1
+GOMAXPROCS=3 bash scripts/package.sh 0.1.0-beta.2
 ```
 
 This replaces only the generated `dist/packages/` directory. GoReleaser
@@ -58,9 +60,11 @@ both Windows packages still need native CLI installation tests.
 
 ## Registry packaging and signing
 
-The published beta.1 ZIPs use Sigstore. The following procedure applies to
-new builds. Do not replace existing releases. The [Registry overview](index.md)
-uses beta.2 as an example pending publication.
+Beta.2 is the first release on the Terraform Registry. Alpha.1 through
+alpha.6 and beta.1 remain available on GitHub with Sigstore signatures only.
+The Registry reports a missing SHASUMS signature for those seven versions
+because they lack a detached GPG signature. Resyncing cannot supply that
+file. Preserve the original releases and use beta.2 for Registry installs.
 
 The [Registry requirements](https://developer.hashicorp.com/terraform/registry/providers/publishing)
 call for a versioned manifest and a detached binary GPG signature. The
@@ -137,11 +141,10 @@ sums="terraform-provider-taloshv_${version}_SHA256SUMS"
 gpg --verify "$sums.sig" "$sums" && sha256sum -c "$sums"
 ```
 
-5. For initial registration, sign in to the [Terraform Registry](https://registry.terraform.io/)
-   with GitHub. Add the armored **public** key including its signing subkey
-   under User Settings → Signing Keys for the personal namespace. Choose
-   Publish → Provider and select the repository. Inspect version ingestion.
-   The initial registration enables a GitHub release webhook for later releases.
+5. Check the [provider versions](https://registry.terraform.io/providers/dannysheehan/taloshv/latest)
+   after publishing. The provider is already registered. If a new version
+   is missing, inspect its ingestion status and follow
+   [HashiCorp’s resync guidance](https://developer.hashicorp.com/terraform/registry/faq).
 6. In a new directory with no mirror, overrides or lock file, use the
    [provider example](index.md) pinned to the registered version. Run
    `terraform init -backend=false` and `terraform validate`. Confirm the

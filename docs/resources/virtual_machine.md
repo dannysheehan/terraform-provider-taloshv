@@ -257,10 +257,21 @@ important VM configurations and keep independent backups.
 
 ## Validation scope
 
-Linux amd64, Terraform 1.16.2, Talos 1.15.0 and an Ubuntu 24.04 cloud
-image on a local pool were exercised with 1 vCPU and 768 MiB. Checks
-covered creation, verified guest SSH, repeat plans, import into isolated
-state, conflict refusal, in-place stop and start, graceful retirement,
-disk retention and reuse of a name after separate disk cleanup. Unrelated
-host documents were compared before and after. Tests used synthetic
-concurrent edits. No live host reboot or concurrent host writer was tested.
+Terraform 1.16.2 installed `dannysheehan/taloshv` **0.1.0-beta.2** directly
+from the Terraform Registry on Linux amd64. The live test used Talos 1.15.0,
+Ubuntu 24.04, one vCPU and an 8 GiB boot disk in a local directory pool.
+
+| Step | Observed result |
+| --- | --- |
+| Create | The VM booted with 768 MiB configured. Cloud-init completed and SSH worked after the Ed25519 host key was checked against the Talos serial console. |
+| Resize | Planning a live resize failed as expected. After a graceful stop, an in-place update changed RAM to 704 MiB. |
+| Restart | SSH verified the same host key. The boot ID changed, a test file persisted and guest-visible memory fell by 64 MiB. |
+| Check drift | Repeat plans after creation, stop, resize and restart each returned exit code 0. |
+| Destroy | One VM was removed and its Terraform state was empty. The retained boot disk blocked same-name recreation. The operator separately reclaimed the detached disk and verified the pool was empty. |
+
+The active and persistent host configurations and the original guest definitions
+matched their pre-test hashes. The original guests remained running.
+
+Earlier tests separately covered isolated import, conflict refusal and name
+reuse after disk cleanup. Concurrent edits were simulated. Live host reboot,
+concurrent writers and a full NFS lifecycle remain untested.

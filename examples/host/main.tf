@@ -1,7 +1,8 @@
 terraform {
   required_providers {
     taloshv = {
-      source = "dannysheehan/taloshv"
+      source  = "dannysheehan/taloshv"
+      version = "= 0.1.0-beta.2"
     }
   }
 }
