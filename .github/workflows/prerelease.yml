@@ -20,6 +20,10 @@ concurrency:
   group: prerelease-${{ github.event.pull_request.number || 'publish' }}
   cancel-in-progress: false
 
+env:
+  GOTOOLCHAIN: local
+  GOWORK: "off"
+
 jobs:
   package:
     name: Package and validate

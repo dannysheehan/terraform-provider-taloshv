@@ -14,6 +14,10 @@ concurrency:
   group: security-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+env:
+  GOTOOLCHAIN: local
+  GOWORK: "off"
+
 jobs:
   dependencies:
     name: Dependency review
@@ -64,7 +68,6 @@ jobs:
           cache: false
       - name: Lint Go and scan the compiled provider
         env:
-          GOTOOLCHAIN: local
           GOBIN: ${{ runner.temp }}/tools
         run: |
           set -euo pipefail
@@ -73,4 +76,5 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           "$GOBIN/golangci-lint" run --timeout=6m --max-same-issues=0 ./...
           go build -mod=readonly -o "$RUNNER_TEMP/provider" .
+          CGO_ENABLED=0 "$GOBIN/govulncheck" ./...
           "$GOBIN/govulncheck" -mode=binary "$RUNNER_TEMP/provider"
