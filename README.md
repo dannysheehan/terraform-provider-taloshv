@@ -1,5 +1,6 @@
 # Terraform provider for Talos Hypervisor
 
+[![Terraform Registry](https://img.shields.io/badge/Terraform_Registry-dannysheehan%2Ftaloshv-6441A5?logo=terraform&logoColor=white)](https://registry.terraform.io/providers/dannysheehan/taloshv/latest)
 [![Provider checks](https://github.com/dannysheehan/terraform-provider-taloshv/actions/workflows/ci.yml/badge.svg)](https://github.com/dannysheehan/terraform-provider-taloshv/actions/workflows/ci.yml)
 
 Use Terraform or OpenTofu to inspect a Talos node and manage native UEFI
@@ -7,13 +8,14 @@ virtual machines. The provider talks directly to the Talos API. You can
 start with [read-only inventory](docs/data-sources/host.md) without creating
 a guest.
 
-**[Download beta.1](https://github.com/dannysheehan/terraform-provider-taloshv/releases/tag/v0.1.0-beta.1)**
+**[Terraform Registry](https://registry.terraform.io/providers/dannysheehan/taloshv/latest)**
+· [Download beta.2](https://github.com/dannysheehan/terraform-provider-taloshv/releases/tag/v0.1.0-beta.2)
 · [Verify the ZIP](docs/releases.md#verify-a-download)
 · [Install and run](docs/getting-started.md)
 · [Known limitations](#known-limitations)
 
 This independent community provider is unaffiliated with Sidero Labs and
-HashiCorp. Packages are available through GitHub Releases only. See the
+HashiCorp. The provider is in beta. See the
 [provider overview](docs/index.md) for configuration and authentication.
 
 ## Features
@@ -55,10 +57,14 @@ before granting access.
 
 ## Quick start
 
-Follow the [installation guide](docs/getting-started.md#install-the-github-zip)
-to verify the package and configure a local mirror. Complete the
-[host inventory](docs/getting-started.md#inspect-one-host) first. Keep
-`cli`, `TF_CLI_CONFIG_FILE` and `TALOSCONFIG` set in that shell.
+Terraform installs the provider from the public Registry. Pin the exact
+prerelease in `required_providers` as shown below. Run `terraform init` and
+`terraform validate` to check the installation without contacting Talos.
+
+Before planning a VM, follow the [inventory walkthrough](docs/getting-started.md)
+and keep `cli` and `TALOSCONFIG` set in that shell. For OpenTofu, also keep
+the [verified ZIP mirror](docs/getting-started.md#install-the-github-zip)
+configured for that session.
 
 For a minimal guest, save the following as `main.tf` in **a new private
 directory** separate from the guide's example directories. Replace the
@@ -70,7 +76,7 @@ terraform {
   required_providers {
     taloshv = {
       source  = "dannysheehan/taloshv"
-      version = "= 0.1.0-beta.1"
+      version = "= 0.1.0-beta.2"
     }
   }
 }
@@ -130,7 +136,7 @@ and [graceful retirement](docs/resources/virtual_machine.md#retirement).
 | Component | Evidence |
 | --- | --- |
 | Talos 1.15.0 | Live inventory and VM lifecycle tests on a host with native hypervisor support. |
-| Linux amd64 | Terraform 1.16.2 and OpenTofu 1.13.14 installed the beta.1 package and ran single and parallel plans against Talos. |
+| Linux amd64 | Terraform 1.16.2 installed beta.2 from the Registry and matched live inventory against `talosctl`. Terraform and OpenTofu 1.13.14 installed the beta.1 package and ran single and parallel plans against Talos. |
 | macOS Intel and Apple Silicon | Both CLIs installed the packages, validated the examples and loaded provider schemas in CI. |
 | Windows amd64 and arm64 | Windows CI exercised mount path handling. Native CLI package tests are pending for both architectures. |
 | Linux arm64 | Cross-compiled package. Native CLI tests are pending. |
@@ -180,8 +186,8 @@ guest address selection and wider image and remote-storage testing.
 
 ## Try read-only inventory
 
-For a source checkout, use the development override below. For a released
-ZIP, follow the [inventory walkthrough](docs/getting-started.md#inspect-one-host).
+For a source checkout, use the development override below. For a published
+release, follow the [inventory walkthrough](docs/getting-started.md#inspect-one-host).
 
 Use Go 1.27.5 and Terraform CLI. The first inventory run was tested on
 Linux amd64 with Terraform 1.16.2 and Talos 1.15.0. Use a trusted, existing
