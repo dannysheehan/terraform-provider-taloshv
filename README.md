@@ -133,6 +133,11 @@ and [graceful retirement](docs/resources/virtual_machine.md#retirement).
 
 ## Compatibility and test coverage
 
+The [beta.2 Registry test](docs/resources/virtual_machine.md#validation-scope)
+created an Ubuntu 24.04 VM, verified SSH, stopped it, resized RAM offline,
+restarted it and destroyed it. Repeat plans were clean. The host configuration
+matched its original contents after retirement.
+
 | Component | Evidence |
 | --- | --- |
 | Talos 1.15.0 | Live inventory and VM lifecycle tests on a host with native hypervisor support. |
@@ -170,9 +175,10 @@ not verify that an image will boot or that a remote pool can sustain VM I/O.
 
 ## Roadmap
 
-The [roadmap](docs/roadmap.md) explores coordination across controllers,
-interruption recovery on a dedicated host, explicit data-volume management,
-guest address selection and wider image and remote-storage testing.
+The [proposed path to v1.0](docs/roadmap.md#proposed-path-to-v10) prioritizes
+state upgrades, recovery after interrupted writes and stable release packaging.
+The initial scope keeps one coordinated writer per host and retains guest disks
+on destroy.
 
 ## Documentation
 
