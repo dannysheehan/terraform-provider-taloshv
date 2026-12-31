@@ -10,8 +10,10 @@ export RELEASE_VERSION="${1:?provide a prerelease version without v}"
 name=terraform-provider-taloshv
 prefix=${name}_${RELEASE_VERSION}
 flags="-X github.com/dannysheehan/terraform-provider-taloshv/internal/provider.version=$RELEASE_VERSION"
+go mod tidy -diff
 go mod verify
-go test -ldflags "$flags" ./...
+git diff --exit-code -- go.mod go.sum
+go test -mod=readonly -ldflags "$flags" ./...
 goreleaser check
 goreleaser release --snapshot --clean --parallelism 3
 
